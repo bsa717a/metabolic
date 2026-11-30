@@ -10,6 +10,7 @@ import type { PerExerciseState, SessionExerciseMeta } from '../../../utils/worko
 import { hasSets, hasWorkDuration, isDurationBased, totalSets } from '../../../utils/workoutSession';
 import { DurationField } from '../DurationField';
 import { SessionTimerClock } from './SessionTimerCue';
+import { workoutSessionPrimaryButtonClass } from './workoutSessionChrome';
 
 function Stepper({
   label,
@@ -221,7 +222,7 @@ export function SessionExerciseCard({
       <button
         type="button"
         className={clsx(
-          'relative z-40 flex w-full flex-1 items-center justify-center rounded-3xl px-4 py-8 text-3xl font-bold shadow-lg sm:min-h-[16rem] sm:text-4xl',
+          workoutSessionPrimaryButtonClass,
           showSteppers && workTimed ? 'min-h-[7rem]' : 'min-h-[12rem]',
           'bg-emerald-500 text-white active:bg-emerald-600'
         )}

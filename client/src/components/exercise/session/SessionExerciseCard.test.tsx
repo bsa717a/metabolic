@@ -76,4 +76,15 @@ describe('SessionExerciseCard prescriptions', () => {
     expect(html).toContain('>Pause<');
     expect(html).toContain('>Done<');
   });
+
+  it('keeps the primary action off the grip edges without shrinking its height', () => {
+    const html = render({ name: 'Bench', sets: 3, reps: '10' });
+    const complete = html.match(/<button[^>]*>Complete set<\/button>/)?.[0] ?? '';
+    expect(complete).toContain('w-[75%]');
+    expect(complete).toContain('max-w-[75%]');
+    expect(complete).toContain('mx-auto');
+    expect(complete).toContain('min-h-[12rem]');
+    expect(complete).toContain('py-8');
+    expect(complete).not.toContain('w-full');
+  });
 });
