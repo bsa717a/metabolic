@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.46.2](https://github.com/bsa717a/metabolic/compare/v0.46.1...v0.46.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **exercise:** keep the workout screen clear of the Dynamic Island ([f1ffafc](https://github.com/bsa717a/metabolic/commit/f1ffafc99243f10fa3f4ac19c917672f58d75f1f))
+
 ## [0.46.1](https://github.com/bsa717a/metabolic/compare/v0.46.0...v0.46.1) (2026-11-12)
 
 
