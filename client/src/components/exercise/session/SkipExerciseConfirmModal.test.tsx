@@ -13,7 +13,7 @@ describe('SkipExerciseConfirmModal', () => {
     const html = renderToStaticMarkup(
       <SkipExerciseConfirmModal open onKeepGoing={() => {}} onConfirm={() => {}} />
     );
-    expect(html).toContain('Are you sure?');
+    expect(html).toMatch(/<h2[^>]*text-app-text[^>]*>Are you sure\?<\/h2>/);
     expect(html).toContain('Keep going');
     expect(html).toContain('Skip exercise');
     const keepAt = html.indexOf('Keep going');

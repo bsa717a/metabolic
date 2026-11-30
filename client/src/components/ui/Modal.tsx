@@ -19,10 +19,10 @@ export function Modal({
       onClick={onClose}
       role="presentation"
     >
-      <Card className="w-full max-w-lg" onClick={(event) => event.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <button type="button" onClick={onClose}>
+      <Card className="w-full max-w-lg text-app-text" onClick={(event) => event.stopPropagation()}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-app-text">{title}</h2>
+          <button type="button" className="text-sm font-semibold text-app-text" onClick={onClose}>
             Close
           </button>
         </div>
