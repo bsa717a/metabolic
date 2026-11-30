@@ -13,6 +13,7 @@ import { SessionExerciseCard } from '../components/exercise/session/SessionExerc
 import { SessionRestTimer } from '../components/exercise/session/SessionRestTimer';
 import { SessionSummary } from '../components/exercise/session/SessionSummary';
 import { SkipExerciseConfirmModal } from '../components/exercise/session/SkipExerciseConfirmModal';
+import { skipPromptStillCurrent, type SkipPrompt } from '../components/exercise/session/skipPrompt';
 import { timerCueKind } from '../components/exercise/session/format';
 import {
   workoutSessionFrameClass,
@@ -28,7 +29,7 @@ export function WorkoutSessionPage() {
   const session = useWorkoutSession(date);
   const { state, ready, loadError, now, remaining, syncError } = session;
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const [confirmSkip, setConfirmSkip] = useState(false);
+  const [confirmSkip, setConfirmSkip] = useState<SkipPrompt | null>(null);
 
   const active = Boolean(state) && state?.phase !== 'summary';
   useWakeLock(active);
@@ -122,6 +123,17 @@ export function WorkoutSessionPage() {
   const summaryData = state ? sessionSummary(state, now) : null;
   const meta = state ? currentMeta(state) : null;
   const soundOn = state?.settings.sound ?? true;
+  const skipStillCurrent = skipPromptStillCurrent(
+    confirmSkip,
+    state
+      ? {
+          phase: state.phase,
+          id: state.order[state.currentIndex] ?? null,
+          set: state.currentSet,
+          phaseStartedAtMs: state.phaseStartedAtMs
+        }
+      : null
+  );
 
   return (
     <div
@@ -186,7 +198,15 @@ export function WorkoutSessionPage() {
             paused={state.pausedRemainingMs != null}
             onCompleteSet={prime(session.completeSet)}
             onAdjust={session.adjustActuals}
-            onSkip={() => setConfirmSkip(true)}
+            onSkip={() => {
+              const id = state.order[state.currentIndex];
+              if (!id) return;
+              setConfirmSkip({
+                id,
+                set: state.currentSet,
+                phaseStartedAtMs: state.phaseStartedAtMs
+              });
+            }}
             onPause={session.pause}
             onResume={session.resume}
           />
@@ -215,11 +235,12 @@ export function WorkoutSessionPage() {
       </div>
 
       <SkipExerciseConfirmModal
-        open={confirmSkip}
-        onKeepGoing={() => setConfirmSkip(false)}
+        open={skipStillCurrent}
+        onKeepGoing={() => setConfirmSkip(null)}
         onConfirm={() => {
-          setConfirmSkip(false);
-          prime(session.skipExercise)();
+          const prompt = confirmSkip;
+          setConfirmSkip(null);
+          if (prompt && skipStillCurrent) prime(() => session.skipExercise(prompt))();
         }}
       />
 

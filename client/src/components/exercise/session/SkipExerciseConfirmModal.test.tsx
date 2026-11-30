@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SkipExerciseConfirmModal } from './SkipExerciseConfirmModal';
+import { skipPromptStillCurrent, type SkipPrompt } from './skipPrompt';
 
 const SESSION_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -31,12 +32,28 @@ describe('SkipExerciseConfirmModal', () => {
 
   it('only calls skip after the confirm control, not from the exercise button', () => {
     const page = readFileSync(join(SESSION_DIR, '../../../pages/WorkoutSessionPage.tsx'), 'utf8');
-    expect(page).toContain('onSkip={() => setConfirmSkip(true)}');
+    expect(page).toContain('setConfirmSkip({');
     expect(page).not.toContain('onSkip={prime(session.skipExercise)}');
-    expect(page).toContain('session.skipExercise');
-    expect(page).toContain('<SkipExerciseConfirmModal');
-    const confirmAt = page.indexOf('<SkipExerciseConfirmModal');
-    const skipCallAt = page.indexOf('session.skipExercise');
-    expect(skipCallAt).toBeGreaterThan(confirmAt);
+    expect(page).toContain('if (prompt && skipStillCurrent) prime(() => session.skipExercise(prompt))()');
+    expect(page).toContain('skipPromptStillCurrent');
+    const hook = readFileSync(join(SESSION_DIR, '../../../hooks/useWorkoutSession.ts'), 'utf8');
+    expect(hook).toContain('skipPromptStillCurrent');
+    expect(hook).toContain("type: 'SKIP_EXERCISE'");
+  });
+
+  it('drops a stale confirm once the timed set advances', () => {
+    const prompt: SkipPrompt = { id: 'plank', set: 1, phaseStartedAtMs: 1000 };
+    const same = { phase: 'exercise', id: 'plank', set: 1, phaseStartedAtMs: 1000 };
+    expect(skipPromptStillCurrent(prompt, same)).toBe(true);
+    expect(skipPromptStillCurrent(prompt, null)).toBe(false);
+    expect(
+      skipPromptStillCurrent(prompt, { phase: 'rest', id: 'next', set: 1, phaseStartedAtMs: 2000 })
+    ).toBe(false);
+    expect(
+      skipPromptStillCurrent(prompt, { phase: 'exercise', id: 'next', set: 1, phaseStartedAtMs: 2000 })
+    ).toBe(false);
+    expect(
+      skipPromptStillCurrent(prompt, { phase: 'exercise', id: 'plank', set: 2, phaseStartedAtMs: 3000 })
+    ).toBe(false);
   });
 });

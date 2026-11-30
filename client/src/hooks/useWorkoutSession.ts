@@ -14,6 +14,7 @@ import {
   type WorkoutSessionState
 } from '../utils/workoutSession';
 import { COUNTDOWN_TICK_MARKS_MS, countdownTick, restEndCue, workEndCue } from '../utils/sessionCues';
+import { skipPromptStillCurrent, type SkipPrompt } from '../components/exercise/session/skipPrompt';
 import { useNow } from './useNow';
 
 type CountdownTickSec = 5 | 3 | 2 | 1;
@@ -307,10 +308,24 @@ export function useWorkoutSession(date: string, onEvent?: (event: SessionEvent) 
     [dispatch]
   );
 
-  const skipExercise = useCallback(() => {
-    onEventRef.current?.({ type: 'exercise_skipped' });
-    dispatch({ type: 'SKIP_EXERCISE', nowMs: Date.now() });
-  }, [dispatch]);
+  const skipExercise = useCallback((expected?: SkipPrompt) => {
+    setState((prev) => {
+      if (!prev) return prev;
+      if (
+        expected &&
+        !skipPromptStillCurrent(expected, {
+          phase: prev.phase,
+          id: prev.order[prev.currentIndex] ?? null,
+          set: prev.currentSet,
+          phaseStartedAtMs: prev.phaseStartedAtMs
+        })
+      ) {
+        return prev;
+      }
+      onEventRef.current?.({ type: 'exercise_skipped' });
+      return sessionReducer(prev, { type: 'SKIP_EXERCISE', nowMs: Date.now() });
+    });
+  }, []);
 
   const skipRest = useCallback(() => dispatch({ type: 'SKIP_REST', nowMs: Date.now() }), [dispatch]);
   const adjustRest = useCallback(
