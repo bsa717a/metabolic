@@ -12,7 +12,12 @@ import { SessionProgressBar } from '../components/exercise/session/SessionProgre
 import { SessionExerciseCard } from '../components/exercise/session/SessionExerciseCard';
 import { SessionRestTimer } from '../components/exercise/session/SessionRestTimer';
 import { SessionSummary } from '../components/exercise/session/SessionSummary';
+import { SkipExerciseConfirmModal } from '../components/exercise/session/SkipExerciseConfirmModal';
 import { timerCueKind } from '../components/exercise/session/format';
+import {
+  workoutSessionFrameClass,
+  workoutSessionHeaderClass
+} from '../components/exercise/session/workoutSessionChrome';
 
 export function WorkoutSessionPage() {
   const [searchParams] = useSearchParams();
@@ -23,6 +28,7 @@ export function WorkoutSessionPage() {
   const session = useWorkoutSession(date);
   const { state, ready, loadError, now, remaining, syncError } = session;
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmSkip, setConfirmSkip] = useState(false);
 
   const active = Boolean(state) && state?.phase !== 'summary';
   useWakeLock(active);
@@ -63,7 +69,9 @@ export function WorkoutSessionPage() {
 
   if (!ready && !state) {
     return (
-      <div className="grid min-h-dvh place-items-center bg-slate-950 text-white/70">Loading workout…</div>
+      <div className={clsx(workoutSessionFrameClass, 'items-center justify-center bg-slate-950 text-white/70')}>
+        Loading workout…
+      </div>
     );
   }
 
@@ -71,7 +79,12 @@ export function WorkoutSessionPage() {
 
   if (loadError && !canResumeOffline) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-950 px-6 text-center text-white">
+      <div
+        className={clsx(
+          workoutSessionFrameClass,
+          'items-center justify-center gap-4 bg-slate-950 text-center text-white'
+        )}
+      >
         <p className="text-lg font-semibold">Could not load workout</p>
         <p className="text-sm text-white/60">{loadError}</p>
         <button
@@ -87,7 +100,12 @@ export function WorkoutSessionPage() {
 
   if (ready && (!state || (state.phase === 'summary' && state.order.length === 0))) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-950 px-6 text-center text-white">
+      <div
+        className={clsx(
+          workoutSessionFrameClass,
+          'items-center justify-center gap-4 bg-slate-950 text-center text-white'
+        )}
+      >
         <p className="text-lg font-semibold">No workout to start</p>
         <p className="text-sm text-white/60">There are no planned exercises for this day.</p>
         <button
@@ -108,12 +126,13 @@ export function WorkoutSessionPage() {
   return (
     <div
       className={clsx(
-        'flex min-h-dvh flex-col px-5 pb-6 pt-5 text-white',
+        workoutSessionFrameClass,
+        'text-white',
         cueGo ? 'animate-session-go-flash bg-emerald-500' : 'bg-slate-950'
       )}
     >
       {state && state.phase !== 'summary' && (
-        <div className="relative z-40 flex items-start gap-3">
+        <div className={workoutSessionHeaderClass}>
           <div className="min-w-0 flex-1">
             <SessionProgressBar
               total={state.order.length}
@@ -167,7 +186,7 @@ export function WorkoutSessionPage() {
             paused={state.pausedRemainingMs != null}
             onCompleteSet={prime(session.completeSet)}
             onAdjust={session.adjustActuals}
-            onSkip={prime(session.skipExercise)}
+            onSkip={() => setConfirmSkip(true)}
             onPause={session.pause}
             onResume={session.resume}
           />
@@ -195,8 +214,17 @@ export function WorkoutSessionPage() {
         )}
       </div>
 
+      <SkipExerciseConfirmModal
+        open={confirmSkip}
+        onKeepGoing={() => setConfirmSkip(false)}
+        onConfirm={() => {
+          setConfirmSkip(false);
+          prime(session.skipExercise)();
+        }}
+      />
+
       {confirmEnd && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-6">
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 px-6 pt-[max(1.5rem,var(--safe-area-top))] pb-[max(1.5rem,var(--safe-area-bottom))]">
           <div className="w-full max-w-sm rounded-3xl bg-slate-900 p-6 text-center">
             <h3 className="text-lg font-bold text-white">End workout?</h3>
             <p className="mt-1 text-sm text-white/60">

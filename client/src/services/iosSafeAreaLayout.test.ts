@@ -69,4 +69,21 @@ describe('iOS Capacitor safe-area layout', () => {
     const shell = readClient('src/components/layout/AppShell.tsx');
     expect(shell).toContain('overscroll-none');
   });
+
+  it('pads the in-workout frame under the Dynamic Island and home indicator', () => {
+    const chrome = readClient('src/components/exercise/session/workoutSessionChrome.ts');
+    expect(chrome).toContain('pt-[calc(1.25rem+var(--safe-area-top))]');
+    expect(chrome).toContain('pb-[calc(1.5rem+var(--safe-area-bottom))]');
+    expect(chrome).toContain('sticky top-[var(--safe-area-top)]');
+    expect(chrome).toContain('w-[75%]');
+    expect(chrome).toContain('max-w-[75%]');
+
+    const page = readClient('src/pages/WorkoutSessionPage.tsx');
+    expect(page).toContain('workoutSessionFrameClass');
+    expect(page).toContain('workoutSessionHeaderClass');
+    expect(page).not.toContain('px-5 pb-6 pt-5');
+
+    const card = readClient('src/components/exercise/session/SessionExerciseCard.tsx');
+    expect(card).toContain('workoutSessionPrimaryButtonClass');
+  });
 });

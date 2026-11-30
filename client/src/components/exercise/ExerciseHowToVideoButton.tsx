@@ -49,7 +49,7 @@ export function ExerciseHowToVideoButton({
       </button>
       {open &&
         createPortal(
-          <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/40 p-4">
+          <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/40 px-4 pt-[max(1rem,var(--safe-area-top))] pb-[max(1rem,var(--safe-area-bottom))]">
             <Card className="w-full max-w-3xl">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <h2 className="text-lg font-semibold">How to: {name}</h2>

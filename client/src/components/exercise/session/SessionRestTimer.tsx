@@ -13,6 +13,7 @@ import {
 import { timerCueKind } from './format';
 import { SessionRepScheme } from './SessionRepScheme';
 import { SessionTimerClock } from './SessionTimerCue';
+import { workoutSessionPrimaryButtonClass } from './workoutSessionChrome';
 
 /** Between-set / between-exercise rest with an up-next preview. */
 export function SessionRestTimer({
@@ -71,7 +72,8 @@ export function SessionRestTimer({
         <button
           type="button"
           className={clsx(
-            'relative z-40 flex min-h-[12rem] w-full flex-1 items-center justify-center rounded-3xl px-4 py-8 text-3xl font-bold shadow-lg sm:min-h-[16rem] sm:text-4xl',
+            workoutSessionPrimaryButtonClass,
+            'min-h-[12rem]',
             go
               ? 'bg-slate-950 text-white active:bg-slate-900'
               : 'bg-emerald-500 text-white active:bg-emerald-600'
