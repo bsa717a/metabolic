@@ -7,6 +7,18 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.47.0](https://github.com/bsa717a/metabolic/compare/v0.46.2...v0.47.0) (2026-12-02)
+
+
+### Features
+
+* **nutrition:** add Just log today on the Home card ([#407](https://github.com/bsa717a/metabolic/issues/407)) ([0b52cdf](https://github.com/bsa717a/metabolic/commit/0b52cdfa1a07253ebd767c862c05fa19861469d1))
+
+
+### Bug Fixes
+
+* **exercise:** return to Home after a workout ([#405](https://github.com/bsa717a/metabolic/issues/405)) ([6a91cf2](https://github.com/bsa717a/metabolic/commit/6a91cf29f872c97e4637b24bdb5ce0e870a01075))
+
 ## [0.46.2](https://github.com/bsa717a/metabolic/compare/v0.46.1...v0.46.2) (2026-11-30)
 
 
