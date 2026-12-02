@@ -68,7 +68,7 @@ export function SessionSummary({
         className="mt-4 w-full rounded-2xl bg-emerald-500 py-4 text-lg font-bold text-white active:bg-emerald-600"
         onClick={onDone}
       >
-        Back to Today
+        Back to Home
       </button>
     </div>
   );

@@ -20,6 +20,9 @@ import {
   workoutSessionHeaderClass
 } from '../components/exercise/session/workoutSessionChrome';
 
+/** Home after a finished workout. Same path the header and mobile Home tab use. */
+export const POST_WORKOUT_HOME_PATH = '/';
+
 export function WorkoutSessionPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -56,9 +59,9 @@ export function WorkoutSessionPage() {
     return () => window.removeEventListener('beforeunload', handler);
   }, [active]);
 
-  function leaveToToday() {
+  function leaveToHome() {
     clearSession(date);
-    navigate(`/exercise?date=${date}`);
+    navigate(POST_WORKOUT_HOME_PATH);
   }
 
   function prime<T extends unknown[]>(fn: (...args: T) => void) {
@@ -230,7 +233,7 @@ export function WorkoutSessionPage() {
         )}
 
         {state && state.phase === 'summary' && summaryData && (
-          <SessionSummary summary={summaryData} onDone={leaveToToday} />
+          <SessionSummary summary={summaryData} onDone={leaveToHome} />
         )}
       </div>
 
