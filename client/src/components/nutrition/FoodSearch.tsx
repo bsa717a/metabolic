@@ -7,6 +7,7 @@ import {
   type FoodLookupOption,
   type PendingFoodLookup
 } from '../../hooks/useFoodSearchWithAi';
+import { formatLoggedPortion, type RecentlyEatenFood } from '../../utils/loggedPortion';
 
 function SectionLabel({ children }: { children: string }) {
   return <li className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-app-text-muted">{children}</li>;
@@ -41,13 +42,21 @@ function FoodResultButton({
 export function FoodSearch({
   onSelect,
   dropUp = false,
-  compact = false
+  compact = false,
+  recentFoods = [],
+  recentLoading = false,
+  onSelectRecent
 }: {
   onSelect: (food: Food) => void;
   dropUp?: boolean;
   compact?: boolean;
+  /** Logged foods shown when the box is empty and focused. Omitted by the plan editors. */
+  recentFoods?: RecentlyEatenFood[];
+  recentLoading?: boolean;
+  onSelectRecent?: (food: RecentlyEatenFood) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [focused, setFocused] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const {
     local,
@@ -66,6 +75,13 @@ export function FoodSearch({
   } = useFoodSearchWithAi(query);
 
   const showDropdown = query.trim().length >= 2 && (searching || searched || aiLoading || aiOptions.length > 0 || aiError || acceptError);
+  const showRecent = Boolean(onSelectRecent) && focused && query.trim().length < 2;
+
+  function selectRecent(food: RecentlyEatenFood) {
+    onSelectRecent?.(food);
+    setQuery('');
+    resetAi();
+  }
 
   async function selectFood(food: Food) {
     setAcceptError(null);
@@ -101,14 +117,45 @@ export function FoodSearch({
             : 'w-full rounded-2xl border border-app-border bg-app-surface p-3 text-app-text placeholder:text-app-text-muted'
         }
         aria-label="Search foods"
-        placeholder={compact ? 'Search foods to add…' : 'Search foods by name or alias'}
+        placeholder={
+          onSelectRecent
+            ? 'Search foods you have logged, or your library'
+            : compact
+              ? 'Search foods to add…'
+              : 'Search foods by name or alias'
+        }
         value={query}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onChange={(event) => {
           setQuery(event.target.value);
           setAcceptError(null);
           resetAi();
         }}
       />
+      {showRecent && (
+        <ul
+          className={`absolute z-[100] max-h-64 w-full overflow-y-auto rounded-2xl border border-app-border bg-app-surface shadow-lg ${
+            dropUp ? 'bottom-full mb-1' : 'mt-1'
+          }`}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <SectionLabel>Recently eaten</SectionLabel>
+          {recentLoading && <li className="px-4 py-2 text-sm text-app-text-muted">Loading recent foods…</li>}
+          {!recentLoading && recentFoods.length === 0 && (
+            <li className="px-4 py-2 text-sm text-app-text-muted">No foods logged in the last 30 days.</li>
+          )}
+          {!recentLoading &&
+            recentFoods.map((food) => (
+              <FoodResultButton
+                key={food.id}
+                label={food.name}
+                macros={formatLoggedPortion(Number(food.quantity), food.unit, Number(food.calories))}
+                onClick={() => selectRecent(food)}
+              />
+            ))}
+        </ul>
+      )}
       {showDropdown && (
         <ul
           className={`absolute z-[100] max-h-64 w-full overflow-y-auto rounded-2xl border border-app-border bg-app-surface shadow-lg ${

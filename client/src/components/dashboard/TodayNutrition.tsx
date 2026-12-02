@@ -1,10 +1,13 @@
 import { MealFoodLookup } from './MealFoodLookup';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Camera, ChevronDown, Leaf, Pencil, Plus, Utensils, X } from 'lucide-react';
 import type { Meal, MealItem } from '../../types';
 import { usePhotoPicker } from '../../hooks/usePhotoPicker';
+import { FoodSearch } from '../nutrition/FoodSearch';
 import { api, todayDateParam, todayKey } from '../../services/api';
+import { readJustLogToday, writeJustLogToday } from '../../utils/justLogToday';
+import type { RecentlyEatenFood } from '../../utils/loggedPortion';
 import { isWaterLogRequest } from '../../utils/waterLog';
 import { parseFoodEntry } from '../../utils/foodEntryParse';
 import { MealTypeIcon } from '../nutrition/MealTypeIcon';
@@ -155,6 +158,16 @@ function formatPlannedTime(plannedTime?: string | null) {
     .replace(' PM', 'pm');
 }
 
+function itemCreatedAt(item: MealItem) {
+  return String((item as MealItem & { createdAt?: string }).createdAt ?? '');
+}
+
+function loggedActuals(meals: Meal[]) {
+  return meals
+    .flatMap((meal) => (meal.items ?? []).filter((item) => item.type === 'ACTUAL'))
+    .sort((a, b) => itemCreatedAt(b).localeCompare(itemCreatedAt(a)));
+}
+
 function formatDetailMacros(item: MealItem) {
   const shown = displayPortionMacros({
     quantity: Number(item.quantity),
@@ -219,6 +232,93 @@ export function TodayNutrition({
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionPrompt, setSuggestionPrompt] = useState('');
   const [suggestionIntro, setSuggestionIntro] = useState('');
+  const [justLogToday, setJustLogToday] = useState(() => readJustLogToday());
+  const [recentFoods, setRecentFoods] = useState<RecentlyEatenFood[]>([]);
+  const [recentLoading, setRecentLoading] = useState(() => readJustLogToday());
+  const [recentTick, setRecentTick] = useState(0);
+  const [quickLogError, setQuickLogError] = useState<string | null>(null);
+  const [quickLogging, setQuickLogging] = useState(false);
+  const pendingMealRef = useRef<Promise<string> | null>(null);
+
+  useEffect(() => {
+    if (!justLogToday) return;
+    let cancelled = false;
+    api<RecentlyEatenFood[]>(`/api/foods/recently-eaten?${todayDateParam()}`)
+      .then((rows) => {
+        if (!cancelled) setRecentFoods(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!cancelled) setRecentFoods([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRecentLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [justLogToday, recentTick]);
+
+  function toggleJustLog() {
+    const next = !justLogToday;
+    writeJustLogToday(next);
+    if (next) setRecentLoading(true);
+    setJustLogToday(next);
+    setQuickLogError(null);
+  }
+
+  function ensureMealId() {
+    const existing = mealsForParse[0]?.id;
+    if (existing) return Promise.resolve(existing);
+    if (!pendingMealRef.current) {
+      pendingMealRef.current = api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Logged today' })
+      })
+        .then((meal) => meal.id)
+        .catch((err: unknown) => {
+          pendingMealRef.current = null;
+          throw err;
+        });
+    }
+    return pendingMealRef.current;
+  }
+
+  async function logActualFood(food: {
+    foodId?: string | null;
+    name: string;
+    quantity: number;
+    unit: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  }) {
+    setQuickLogging(true);
+    setQuickLogError(null);
+    try {
+      const mealId = await ensureMealId();
+      await api(`/api/meals/${mealId}/items`, {
+        method: 'POST',
+        body: JSON.stringify({
+          foodId: food.foodId || undefined,
+          type: 'ACTUAL',
+          nameSnapshot: food.name,
+          quantity: Number(food.quantity) || 1,
+          unit: food.unit || 'serving',
+          calories: Number(food.calories) || 0,
+          protein: Number(food.protein) || 0,
+          carbs: Number(food.carbs) || 0,
+          fat: Number(food.fat) || 0
+        })
+      });
+      setRecentTick((tick) => tick + 1);
+      await onChange();
+    } catch (err) {
+      setQuickLogError(err instanceof Error ? err.message : 'Could not log that food.');
+    } finally {
+      setQuickLogging(false);
+    }
+  }
 
   // The meal this entry will log to (parsed from a "meal 5"/"for lunch"/"at 6pm" directive, or the
   // expanded/next-meal fallback) — surfaced under the box so the user sees the target before adding.
@@ -291,7 +391,15 @@ export function TodayNutrition({
   }
 
   async function addFreeFood(foodName: string) {
-    const targetMealId = expandedMealId ?? selectedFreeMealId;
+    let targetMealId = expandedMealId ?? selectedFreeMealId ?? null;
+    if (!targetMealId && justLogToday) {
+      try {
+        targetMealId = await ensureMealId();
+      } catch (err) {
+        setFreeFoodError(err instanceof Error ? err.message : 'Could not log that free food.');
+        return;
+      }
+    }
     if (!targetMealId) {
       setFreeFoodError('Select a meal first, then tap a food to log it.');
       return;
@@ -314,6 +422,7 @@ export function TodayNutrition({
         })
       });
       setExpandedMealId(targetMealId);
+      if (justLogToday) setRecentTick((tick) => tick + 1);
       await onChange();
     } catch (err) {
       setFreeFoodError(err instanceof Error ? err.message : 'Could not log that free food.');
@@ -353,7 +462,15 @@ export function TodayNutrition({
   }
 
   async function addMealSuggestion(option: MealSuggestion) {
-    const targetMealId = expandedMealId ?? selectedSuggestionMealId;
+    let targetMealId = expandedMealId ?? selectedSuggestionMealId ?? null;
+    if (!targetMealId && justLogToday) {
+      try {
+        targetMealId = await ensureMealId();
+      } catch (err) {
+        setSuggestionError(err instanceof Error ? err.message : 'Could not log that meal option.');
+        return;
+      }
+    }
     if (!targetMealId) {
       setSuggestionError('Select a meal first, then tap an option to log it.');
       return;
@@ -377,6 +494,7 @@ export function TodayNutrition({
       });
       setEntry('');
       setExpandedMealId(targetMealId);
+      if (justLogToday) setRecentTick((tick) => tick + 1);
       await onChange();
       try {
         await api(`/api/gamification/meals/${targetMealId}/log`, {
@@ -427,7 +545,7 @@ export function TodayNutrition({
     }
 
     const { targetMeal, newMeal, foodText } = parseFoodEntry(meals, input, expandedMealId, mealsForParse);
-    if (!targetMeal && !newMeal) {
+    if (!targetMeal && !newMeal && !justLogToday) {
       setError('No meal is available for today.');
       return;
     }
@@ -460,12 +578,14 @@ export function TodayNutrition({
       // Log to the existing meal, or create the requested "Meal N" (at its time) first.
       const mealId = targetMeal
         ? targetMeal.id
-        : (
-            await api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
-              method: 'POST',
-              body: JSON.stringify(newMeal)
-            })
-          ).id;
+        : newMeal
+          ? (
+              await api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
+                method: 'POST',
+                body: JSON.stringify(newMeal)
+              })
+            ).id
+          : await ensureMealId();
 
       const lookupIds = lookup.items
         .filter((item) => item.source === 'ai' && item.lookup?.id && item.estimate)
@@ -508,6 +628,7 @@ export function TodayNutrition({
       setEntry('');
       clearPhoto();
       setExpandedMealId(mealId);
+      if (justLogToday) setRecentTick((tick) => tick + 1);
       await onChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add food.');
@@ -523,8 +644,11 @@ export function TodayNutrition({
           <h2 className="text-lg font-semibold text-brand-navy dark:text-brand-off-white">Today&apos;s Nutrition</h2>
           <SourcesBesideTargets className="mt-1" />
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {showPlanToggle && (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <button type="button" className="whitespace-nowrap text-sm font-semibold text-brand-green" onClick={toggleJustLog}>
+            {justLogToday ? "Show today's plan" : 'Just log today'}
+          </button>
+          {showPlanToggle && !justLogToday && (
             <Button type="button" variant="secondary" className="px-3" onClick={toggleAllMeals}>
               {planExpanded ? 'Collapse all' : 'Expand all'}
             </Button>
@@ -539,7 +663,46 @@ export function TodayNutrition({
         </div>
       </div>
       {planSaveError && <p className="mb-3 text-sm text-red-600">{planSaveError}</p>}
-      {meals.length > 0 ? (
+      {justLogToday ? (
+        <div className="space-y-3">
+          <FoodSearch
+            recentFoods={recentFoods}
+            recentLoading={recentLoading}
+            onSelectRecent={(food) =>
+              void logActualFood({
+                foodId: food.foodId,
+                name: food.name,
+                quantity: Number(food.quantity) || 1,
+                unit: food.unit,
+                calories: Number(food.calories),
+                protein: Number(food.protein),
+                carbs: Number(food.carbs),
+                fat: Number(food.fat)
+              })
+            }
+            onSelect={(food) =>
+              void logActualFood({
+                foodId: food.id,
+                name: food.name,
+                quantity: Number(food.servingSize) || 1,
+                unit: food.servingUnit,
+                calories: Number(food.calories),
+                protein: Number(food.protein),
+                carbs: Number(food.carbs),
+                fat: Number(food.fat)
+              })
+            }
+          />
+          {quickLogging && <p className="text-sm text-app-text-muted">Logging food…</p>}
+          {quickLogError && <p className="text-sm text-red-600">{quickLogError}</p>}
+          {loggedActuals(mealsForParse).map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-3 rounded-2xl bg-app-muted p-3">
+              <p className="min-w-0 font-semibold text-app-text">{item.nameSnapshot}</p>
+              <p className="shrink-0 text-sm text-app-text-muted">{Math.round(Number(item.calories))} kcal</p>
+            </div>
+          ))}
+        </div>
+      ) : meals.length > 0 ? (
         <div className="space-y-3">
           {meals.map((meal) => {
             const expanded = foodsOpen(meal.id);
