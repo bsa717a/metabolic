@@ -6,6 +6,7 @@ import type { Meal, MealItem } from '../../types';
 import { usePhotoPicker } from '../../hooks/usePhotoPicker';
 import { FoodSearch } from '../nutrition/FoodSearch';
 import { api, todayDateParam, todayKey } from '../../services/api';
+import { chooseJustLogMeal, JUST_LOG_MEAL_NAME } from '../../utils/justLogMeal';
 import { readJustLogToday, writeJustLogToday } from '../../utils/justLogToday';
 import type { RecentlyEatenFood } from '../../utils/loggedPortion';
 import { isWaterLogRequest } from '../../utils/waterLog';
@@ -267,12 +268,12 @@ export function TodayNutrition({
   }
 
   function ensureMealId() {
-    const existing = mealsForParse[0]?.id;
-    if (existing) return Promise.resolve(existing);
+    const choice = chooseJustLogMeal(mealsForParse);
+    if (choice.action === 'reuse') return Promise.resolve(choice.mealId);
     if (!pendingMealRef.current) {
       pendingMealRef.current = api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
         method: 'POST',
-        body: JSON.stringify({ name: 'Logged today' })
+        body: JSON.stringify({ name: choice.name, mealNumber: choice.mealNumber })
       })
         .then((meal) => meal.id)
         .catch((err: unknown) => {
@@ -324,9 +325,10 @@ export function TodayNutrition({
   // expanded/next-meal fallback) — surfaced under the box so the user sees the target before adding.
   const detectedMealLabel = useMemo(() => {
     if (!entry.trim() || isWaterLogRequest(entry)) return undefined;
+    if (justLogToday) return JUST_LOG_MEAL_NAME;
     const { targetMeal, newMeal } = parseFoodEntry(meals, entry, expandedMealId, mealsForParse);
     return targetMeal?.name ?? (newMeal ? `${newMeal.name} (new)` : undefined);
-  }, [entry, meals, mealsForParse, expandedMealId]);
+  }, [entry, justLogToday, meals, mealsForParse, expandedMealId]);
   const { openPicker: openPhotoPicker, fileInput: photoFileInput } = usePhotoPicker({
     disabled: saving,
     onSelect: selectPhoto,
@@ -391,8 +393,8 @@ export function TodayNutrition({
   }
 
   async function addFreeFood(foodName: string) {
-    let targetMealId = expandedMealId ?? selectedFreeMealId ?? null;
-    if (!targetMealId && justLogToday) {
+    let targetMealId = justLogToday ? null : (expandedMealId ?? selectedFreeMealId ?? null);
+    if (justLogToday) {
       try {
         targetMealId = await ensureMealId();
       } catch (err) {
@@ -462,8 +464,8 @@ export function TodayNutrition({
   }
 
   async function addMealSuggestion(option: MealSuggestion) {
-    let targetMealId = expandedMealId ?? selectedSuggestionMealId ?? null;
-    if (!targetMealId && justLogToday) {
+    let targetMealId = justLogToday ? null : (expandedMealId ?? selectedSuggestionMealId ?? null);
+    if (justLogToday) {
       try {
         targetMealId = await ensureMealId();
       } catch (err) {
@@ -575,17 +577,17 @@ export function TodayNutrition({
 
       if (!lookup.items.length) throw new Error('Could not estimate nutrition for that food.');
 
-      // Log to the existing meal, or create the requested "Meal N" (at its time) first.
-      const mealId = targetMeal
-        ? targetMeal.id
-        : newMeal
-          ? (
+      // Just log today always uses its own slot. Otherwise log to the parsed meal, or create "Meal N".
+      const mealId = justLogToday
+        ? await ensureMealId()
+        : targetMeal
+          ? targetMeal.id
+          : (
               await api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
                 method: 'POST',
                 body: JSON.stringify(newMeal)
               })
-            ).id
-          : await ensureMealId();
+            ).id;
 
       const lookupIds = lookup.items
         .filter((item) => item.source === 'ai' && item.lookup?.id && item.estimate)
@@ -666,6 +668,7 @@ export function TodayNutrition({
       {justLogToday ? (
         <div className="space-y-3">
           <FoodSearch
+            autoFocus
             recentFoods={recentFoods}
             recentLoading={recentLoading}
             onSelectRecent={(food) =>

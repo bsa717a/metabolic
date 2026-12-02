@@ -45,7 +45,8 @@ export function FoodSearch({
   compact = false,
   recentFoods = [],
   recentLoading = false,
-  onSelectRecent
+  onSelectRecent,
+  autoFocus = false
 }: {
   onSelect: (food: Food) => void;
   dropUp?: boolean;
@@ -54,9 +55,11 @@ export function FoodSearch({
   recentFoods?: RecentlyEatenFood[];
   recentLoading?: boolean;
   onSelectRecent?: (food: RecentlyEatenFood) => void;
+  /** Open the empty-query dropdown on mount. Just log today passes this. */
+  autoFocus?: boolean;
 }) {
   const [query, setQuery] = useState('');
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(autoFocus);
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const {
     local,
@@ -117,6 +120,7 @@ export function FoodSearch({
             : 'w-full rounded-2xl border border-app-border bg-app-surface p-3 text-app-text placeholder:text-app-text-muted'
         }
         aria-label="Search foods"
+        autoFocus={autoFocus}
         placeholder={
           onSelectRecent
             ? 'Search foods you have logged, or your library'
