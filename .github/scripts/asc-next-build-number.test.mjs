@@ -34,7 +34,7 @@ test('TestFlight workflow pins Xcode 27.0 and does not run on push', () => {
   assert.match(workflow, /^name: iOS TestFlight$/m);
   assert.doesNotMatch(workflow, /\$\{\{\s*runner\./);
   assert.match(workflow, /ASC_KEY_PATH=\$RUNNER_TEMP\/AuthKey\.p8/);
-  assert.match(workflow, /CODE_SIGN_IDENTITY="Apple Distribution"/);
+  assert.match(workflow, /CODE_SIGNING_ALLOWED=NO/);
   assert.doesNotMatch(workflow, /default: '1\.0'/);
 });
 

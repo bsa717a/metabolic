@@ -166,10 +166,10 @@ test('store workflows run after a successful release deploy and nowhere else aut
 
   const ios = readFileSync(new URL('../workflows/ios-testflight.yml', import.meta.url), 'utf8');
   assert.match(ios, /group: ios-testflight/);
-  assert.match(ios, /CODE_SIGN_IDENTITY="Apple Distribution"/);
-  assert.match(ios, /IOS_DISTRIBUTION_P12_BASE64/);
+  assert.match(ios, /CODE_SIGNING_ALLOWED=NO/);
+  assert.match(ios, /asc-certificate-counts\.mjs/);
   assert.doesNotMatch(ios, /appStoreVersionSubmissions/);
-  assert.doesNotMatch(ios, /CODE_SIGN_IDENTITY="iPhone Developer"/);
+  assert.doesNotMatch(ios, /IOS_DISTRIBUTION_P12/);
 
   const android = readFileSync(new URL('../workflows/android-play.yml', import.meta.url), 'utf8');
   assert.match(android, /group: android-play/);
