@@ -21,9 +21,9 @@
 # (TN3161) and the newest cloud-managed distribution certificate is reused.
 # Apple creates a replacement only within 90 days of expiration
 # (https://developer.apple.com/help/account/certificates/cloud-managed-certificates/).
-# A before/after count of development and distribution certificates fails
-# the job if either count grows. Export does not start unless a
-# cloud-managed distribution certificate is already on the team.
+# Counts are logged before the archive and do not stop it. After export,
+# any new development certificate fails the job. One new distribution
+# certificate is allowed only when the team had zero before that export.
 #
 # Xcode pin: 1.0 (9) was archived with Xcode 27.0 (27A266a), DTXcode 2700.
 # That build is the default on the public-preview `xcode-27` image
@@ -300,8 +300,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
-          # Fails before any xcodebuild if there is no cloud-managed
-          # distribution certificate to reuse. Printing the counts is the log.
+          # Log only. A missing cloud-managed label must not skip the upload.
           CERT_COUNT_SNAPSHOT="$RUNNER_TEMP/asc-certificates-before.json" \
             node .github/scripts/asc-certificate-counts.mjs
 

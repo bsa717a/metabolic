@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  assertCloudCertificatePresent,
-  assertNoNewSigningCertificates,
+  assertExportCertificateCounts,
   formatCertificateReport,
   summarizeCertificates,
 } from './asc-certificate-counts.mjs';
@@ -29,8 +28,10 @@ test('cloud-managed distribution is not counted as a classic distribution certif
   assert.equal(summary.cloudManagedDistribution.length, 1);
   assert.equal(summary.distribution.length, 1);
   assert.equal(summary.development.length, 1);
-  assert.match(formatCertificateReport(summary), /development certificates: 1/);
-  assert.match(formatCertificateReport(summary), /cloud-managed distribution certificates: 1/);
+  const report = formatCertificateReport(summary);
+  assert.match(report, /development certificates: 1/);
+  assert.match(report, /distribution certificates: 2/);
+  assert.match(report, /cloud-like distribution certificates: 1/);
 });
 
 test('a managed certificate type or display name counts as cloud-managed distribution', () => {
@@ -46,34 +47,41 @@ test('a managed certificate type or display name counts as cloud-managed distrib
   assert.equal(byName.distribution.length, 0);
 });
 
-test('export is refused until a cloud-managed distribution certificate exists', () => {
-  assert.throws(
-    () => assertCloudCertificatePresent(summarizeCertificates([classic, createdViaApi])),
-    /Derek or Hub/
-  );
-  assert.doesNotThrow(() => assertCloudCertificatePresent(summarizeCertificates([cloud])));
+test('the before-archive log does not require a cloud-managed certificate', () => {
+  const workflow = readFileSync(new URL('../workflows/ios-testflight.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /A missing cloud-managed label must not skip the upload/);
+  assert.doesNotMatch(workflow, /will not export/);
 });
 
-test('a run that mints a development or distribution certificate fails', () => {
-  const before = summarizeCertificates([cloud, classic]);
-  const after = summarizeCertificates([cloud, classic, createdViaApi]);
-  assert.throws(() => assertNoNewSigningCertificates(before, after), /development 0 -> 1/);
-  const extraDistribution = summarizeCertificates([
-    cloud,
+test('development growth fails, and distribution may grow by one only from zero', () => {
+  const none = summarizeCertificates([]);
+  const firstCloud = summarizeCertificates([cloud]);
+  assert.equal(
+    assertExportCertificateCounts(none, firstCloud),
+    '  id=CLOUD1 name=Cloud Managed Apple Distribution type=DISTRIBUTION'
+  );
+
+  const withClassic = summarizeCertificates([classic]);
+  const second = summarizeCertificates([
     classic,
-    { certificateType: 'DISTRIBUTION', displayName: 'Apple Distribution: Created via API' },
-  ]);
-  assert.throws(() => assertNoNewSigningCertificates(before, extraDistribution), /distribution 1 -> 2/);
-  const extraCloud = summarizeCertificates([
-    cloud,
-    classic,
-    { certificateType: 'DISTRIBUTION', displayName: 'Cloud Managed Apple Distribution 2' },
+    { id: 'DIST2', certificateType: 'DISTRIBUTION', displayName: 'Apple Distribution: Created via API' },
   ]);
   assert.throws(
-    () => assertNoNewSigningCertificates(before, extraCloud),
-    /cloud-managed distribution 1 -> 2/
+    () => assertExportCertificateCounts(withClassic, second),
+    /id=DIST2 name=Apple Distribution: Created via API type=DISTRIBUTION/
   );
-  assert.doesNotThrow(() => assertNoNewSigningCertificates(before, summarizeCertificates([cloud, classic])));
+
+  assert.throws(
+    () => assertExportCertificateCounts(none, summarizeCertificates([cloud, classic])),
+    /distribution certificates 0 -> 2/
+  );
+
+  const before = summarizeCertificates([cloud, classic]);
+  assert.throws(
+    () => assertExportCertificateCounts(before, summarizeCertificates([cloud, classic, createdViaApi])),
+    /id=DEV1 name=Created via API type=DEVELOPMENT/
+  );
+  assert.equal(assertExportCertificateCounts(before, summarizeCertificates([cloud, classic])), '');
 });
 
 test('the TestFlight archive cannot create a signing identity', () => {

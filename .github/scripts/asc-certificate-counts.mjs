@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /**
- * Count Apple development and distribution certificates, and require a
- * cloud-managed distribution certificate before export.
+ * Count Apple development and distribution certificates around TestFlight export.
  *
- * Cloud signing reuses the newest cloud-managed certificate. Apple creates
- * another only when a signing request arrives within 90 days of expiration:
- * https://developer.apple.com/help/account/certificates/cloud-managed-certificates/
- * The private key stays in Apple's cloud (TN3161). A local CSR, which is what
- * `-allowProvisioningUpdates` does on an empty keychain, is a different path
- * and shows up here as a new DEVELOPMENT or DISTRIBUTION certificate.
+ * The before snapshot is only a log. The App Store Connect certificate type
+ * enum has no MANAGED value, so a cloud-managed certificate may show up as an
+ * ordinary distribution certificate (run 47141100068 exported with one already
+ * on the team). After export, any new development certificate fails the job.
+ * A distribution certificate may appear only when the team had none, and only
+ * one, which is the first cloud-managed certificate. Any other increase fails.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -63,52 +62,60 @@ export function summarizeCertificates(records) {
   return { development, distribution, cloudManagedDistribution };
 }
 
+export function distributionEntries(summary) {
+  return [...summary.distribution, ...summary.cloudManagedDistribution];
+}
+
 export function countsOf(summary) {
   return {
     development: summary.development.length,
-    distribution: summary.distribution.length,
+    distribution: distributionEntries(summary).length,
     cloudManagedDistribution: summary.cloudManagedDistribution.length,
   };
 }
 
-export const CLOUD_CERT_SETUP = [
-  'No cloud-managed Apple Distribution certificate is visible on this team.',
-  'This run will not export. Exporting without one can create a certificate.',
-  'Apple reuses the newest cloud-managed certificate and creates a replacement only when a signing request arrives within 90 days of expiration:',
-  'https://developer.apple.com/help/account/certificates/cloud-managed-certificates/',
-  'Derek or Hub, once, as Account Holder or Admin on team 8FG8V9P49A:',
-  '1. On a Mac with Xcode 13 or later, use a login keychain that has no Apple Distribution identity for this team. A local distribution identity makes Xcode sign on that Mac instead of in the cloud (same help page, "Configure for local signing").',
-  '2. Archive Master Metabolic and choose Distribute App, App Store Connect, Automatically manage signing. That Organizer workflow is cloud signing (WWDC21 session 10204, https://developer.apple.com/videos/play/wwdc2021/10204/).',
-  '3. In Certificates, Identifiers & Profiles, confirm a certificate whose name contains "Cloud Managed" and "Distribution".',
-  '4. The Actions secret ASC_KEY_ID must be an Admin API key. Account Holder and Admin can cloud sign. A Developer key fails with "Cloud signing permission error"; do not work around that by putting a .p12 on the runner.',
-].join('\n');
-
-export function assertCloudCertificatePresent(summary) {
-  if (summary.cloudManagedDistribution.length < 1) {
-    throw new Error(CLOUD_CERT_SETUP);
-  }
+function addedCertificates(beforeList, afterList) {
+  const seen = new Set(beforeList.map((entry) => entry.id).filter(Boolean));
+  return afterList.filter((entry) => !entry.id || !seen.has(entry.id));
 }
 
-export function assertNoNewSigningCertificates(before, after) {
-  const grew = [];
+function describeNewCertificates(entries) {
+  if (!entries.length) return '  (new certificate id was not in the after list)';
+  return entries
+    .map((entry) => `  id=${entry.id || '(none)'} name=${entry.label || '(no display name)'} type=${entry.type}`)
+    .join('\n');
+}
+
+/**
+ * Development must not grow. Distribution may grow by one only when the
+ * before count was zero (the first cloud-managed distribution certificate).
+ * Returns a log line for that allowed certificate, or throws.
+ */
+export function assertExportCertificateCounts(before, after) {
+  const errors = [];
   if (after.development.length > before.development.length) {
-    grew.push(`development ${before.development.length} -> ${after.development.length}`);
-  }
-  if (after.distribution.length > before.distribution.length) {
-    grew.push(`distribution ${before.distribution.length} -> ${after.distribution.length}`);
-  }
-  if (after.cloudManagedDistribution.length > before.cloudManagedDistribution.length) {
-    grew.push(
-      `cloud-managed distribution ${before.cloudManagedDistribution.length} -> ${after.cloudManagedDistribution.length}`
+    errors.push(
+      `development certificates ${before.development.length} -> ${after.development.length}\n` +
+        describeNewCertificates(addedCertificates(before.development, after.development))
     );
   }
-  if (grew.length) {
+  const beforeDistribution = distributionEntries(before);
+  const afterDistribution = distributionEntries(after);
+  const increase = afterDistribution.length - beforeDistribution.length;
+  const freshDistribution = addedCertificates(beforeDistribution, afterDistribution);
+  if (increase > 0 && !(beforeDistribution.length === 0 && increase === 1)) {
+    errors.push(
+      `distribution certificates ${beforeDistribution.length} -> ${afterDistribution.length}\n` +
+        describeNewCertificates(freshDistribution)
+    );
+  }
+  if (errors.length) {
     throw new Error(
-      `This run created an Apple signing certificate (${grew.join('; ')}). ` +
-        'Development and distribution certificates must not increase. ' +
-        'Cloud-managed distribution certificates must not increase either; Apple rotates those only near expiration.'
+      'This export created an Apple signing certificate.\n' + errors.join('\n')
     );
   }
+  if (increase === 1) return describeNewCertificates(freshDistribution);
+  return '';
 }
 
 export function formatCertificateReport(summary) {
@@ -116,7 +123,7 @@ export function formatCertificateReport(summary) {
   const lines = [
     `development certificates: ${counts.development}`,
     `distribution certificates: ${counts.distribution}`,
-    `cloud-managed distribution certificates: ${counts.cloudManagedDistribution}`,
+    `cloud-like distribution certificates: ${counts.cloudManagedDistribution}`,
   ];
   const listed = [
     ...summary.development,
@@ -176,12 +183,14 @@ async function main() {
   const summary = summarizeCertificates(await listCertificates({ token }));
   console.log(formatCertificateReport(summary));
   if (snapshotPath) writeFileSync(snapshotPath, JSON.stringify(summary));
-  if (!comparePath) {
-    assertCloudCertificatePresent(summary);
-    return;
-  }
+  // No compare file: this is the before-archive log. Do not fail the job
+  // because a cloud-managed certificate was not labeled as one.
+  if (!comparePath) return;
   const before = JSON.parse(readFileSync(comparePath, 'utf8'));
-  assertNoNewSigningCertificates(before, summary);
+  const allowed = assertExportCertificateCounts(before, summary);
+  if (allowed) {
+    console.log(`first distribution certificate is allowed:\n${allowed}`);
+  }
 }
 
 const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
