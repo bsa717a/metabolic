@@ -153,7 +153,7 @@ npx cap open ios         # Opens Xcode
 
 ### TestFlight from GitHub Actions
 
-Actions → **iOS TestFlight** → **Run workflow**. The workflow is `workflow_dispatch` only. It does not run on push or pull request, and it does not create secrets.
+Actions → **iOS TestFlight** → **Run workflow**, or it starts on its own after Deploy succeeds on a release-please release commit. It does not run on other pushes or on pull requests, it does not create secrets, and it does not submit for App Review. Android Play follows the same rule and uploads only to the internal track.
 
 Derek adds these repository secrets separately (Team `8FG8V9P49A`, Cliffs Mama, LLC):
 
@@ -164,7 +164,7 @@ Derek adds these repository secrets separately (Team `8FG8V9P49A`, Cliffs Mama, 
 | `ASC_KEY_P8_BASE64` | Base64 of the AuthKey `.p8` file, not the raw key pasted into YAML. On a Mac: `base64 -i AuthKey_2H9BZ26296.p8 \| pbcopy` |
 | `GOOGLE_SERVICE_INFO_PLIST_BASE64` | Base64 of the Mac file `client/ios/App/App/GoogleService-Info.plist`, not the raw XML. `base64 -i client/ios/App/App/GoogleService-Info.plist \| pbcopy` |
 
-Leave the build-number input empty to use one higher than the latest App Store Connect build, and never below 10. Marketing version stays `1.0` unless the input says otherwise. The web bundle reuses the existing production `VITE_*` deploy secrets.
+Leave the build-number input empty to use one higher than the latest App Store Connect build, and never at or below 19. Leave the marketing version empty to use one patch above the latest approved App Store version (the store train is `1.0.x`, not the web release-please version). The web bundle reuses the existing production `VITE_*` deploy secrets.
 
 A run is about **20 minutes** on the `xcode-27` runner (about 15 with warm caches, about 25 cold), plus any queue for that public-preview image. Xcode is pinned to **27.0 (27A266a)**, the toolchain that archived 1.0 (9). See `client/IOS.md`.
 

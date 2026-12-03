@@ -1,11 +1,20 @@
 # Upload Master Metabolic to the Play internal track.
 #
-# Dispatch only. This file does not run on pull requests or pushes.
-# Run it the same way as TestFlight: Actions → Android Play → Run workflow.
-# The job checks out main and builds that commit. It does not create GitHub
-# secrets, a keystore, or a Play service-account JSON, and it does not change
-# Play Billing. versionCode and versionName are set on the runner. They are
-# not committed.
+# Runs when someone dispatches it, and when Deploy succeeds on a
+# release-please release commit (merge subject contains
+# "release-please--branches--main", or the message contains
+# "chore(main): release "). It does not run on other pushes or on pull
+# requests. A manual run builds main. A release deploy builds the commit
+# Deploy just shipped. This file does not create GitHub secrets, a keystore,
+# or a Play service-account JSON, and it does not change Play Billing.
+# versionCode and versionName are set on the runner. They are not committed.
+# The upload replaces the internal track only. It does not promote to
+# alpha, beta, or production.
+#
+# versionName is the store train (1.0.x), shared with TestFlight, not the
+# web release-please version. Empty input = one patch above the latest
+# approved App Store version, or the higher version already uploaded.
+# versionCode is one higher than the highest code already on Play.
 #
 # Repository secrets this file reads:
 #   ANDROID_KEYSTORE_BASE64
@@ -13,6 +22,9 @@
 #   ANDROID_KEY_ALIAS
 #   ANDROID_KEY_PASSWORD
 #   PLAY_SERVICE_ACCOUNT_JSON_BASE64
+#   ASC_KEY_ID
+#   ASC_ISSUER_ID
+#   ASC_KEY_P8_BASE64
 #   GOOGLE_SERVICES_JSON_BASE64
 #   VITE_API_URL
 #   VITE_FIREBASE_API_KEY
@@ -30,24 +42,36 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: 'versionCode. Empty = one higher than the highest version code already on Play (minimum 1).'
+        description: 'versionCode override. Empty = one higher than the highest version code already on Play.'
         required: false
         type: string
       version_name:
-        description: 'versionName. Stays 1.0 unless you set this.'
+        description: 'versionName override. Empty = one patch above the latest approved App Store version (or the higher open train).'
         required: false
-        default: '1.0'
         type: string
+  workflow_run:
+    # After Deploy succeeds on the release commit. The job if below ignores
+    # every other Deploy, including ordinary pushes to main.
+    workflows: ["Deploy"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
+  # Shared by workflow_dispatch and workflow_run so two uploads cannot
+  # pick the same versionCode. The next run waits.
   group: android-play
   cancel-in-progress: false
 
 jobs:
   play:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (contains(github.event.workflow_run.head_commit.message, 'chore(main): release ') ||
+        contains(github.event.workflow_run.head_commit.message, 'release-please--branches--main')))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -63,10 +87,10 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
           echo "PLAY_SA_PATH=$RUNNER_TEMP/play-service-account.json" >> "$GITHUB_ENV"
 
-      - name: Checkout main
+      - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha || 'main' }}
 
       - name: Remember the main SHA
         run: echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
@@ -75,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! -f client/android/gradlew || ! -f client/android/app/build.gradle ]]; then
-            echo "::error::main does not contain client/android. Commit the Capacitor Android project before dispatching."
+            echo "::error::This checkout does not contain client/android. Commit the Capacitor Android project before dispatching."
             exit 1
           fi
           if ! grep -q 'applicationId "com.mastermetabolic.app"' client/android/app/build.gradle; then
@@ -204,160 +228,16 @@ jobs:
 
       - name: Resolve version name and version code
         env:
+          PLATFORM: android
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
-          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_MARKETING_VERSION: ${{ inputs.version_name }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_APP_ID: "6810053439"
         run: |
           set -euo pipefail
-          node --input-type=module << 'JS'
-          import { createSign } from 'node:crypto';
-          import { appendFileSync, readFileSync } from 'node:fs';
-
-          const packageName = process.env.PACKAGE_NAME;
-          const versionNameInput = (process.env.INPUT_VERSION_NAME || '').trim() || '1.0';
-          if (!/^[0-9]+(\.[0-9]+){1,2}$/.test(versionNameInput)) {
-            console.error('version_name must look like 1.0');
-            process.exit(1);
-          }
-
-          function base64url(value) {
-            const buffer = Buffer.isBuffer(value) ? value : Buffer.from(value);
-            return buffer.toString('base64url');
-          }
-
-          function redact(text) {
-            return String(text)
-              .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[redacted]')
-              .slice(0, 500);
-          }
-
-          async function playMessage(response) {
-            const text = await response.text();
-            if (!text) return '';
-            try {
-              const json = JSON.parse(text);
-              const status = json.error?.status || '';
-              const message = json.error?.message || json.error_description || '';
-              return redact([status, typeof message === 'string' ? message : ''].filter(Boolean).join(': '));
-            } catch {
-              return redact(text);
-            }
-          }
-
-          async function accessToken(account) {
-            const now = Math.floor(Date.now() / 1000);
-            const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-            const payload = base64url(JSON.stringify({
-              iss: account.client_email,
-              scope: 'https://www.googleapis.com/auth/androidpublisher',
-              aud: 'https://oauth2.googleapis.com/token',
-              iat: now,
-              exp: now + 3600,
-            }));
-            const unsigned = `${header}.${payload}`;
-            const signer = createSign('RSA-SHA256');
-            signer.update(unsigned);
-            signer.end();
-            const assertion = `${unsigned}.${base64url(signer.sign(account.private_key))}`;
-            const response = await fetch('https://oauth2.googleapis.com/token', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body: new URLSearchParams({
-                grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                assertion,
-              }),
-            });
-            if (!response.ok) {
-              console.error(`Play service account was rejected (${response.status}). ${await playMessage(response)}`);
-              process.exit(1);
-            }
-            const json = await response.json();
-            if (!json.access_token) {
-              console.error('Play token response had no access token.');
-              process.exit(1);
-            }
-            return json.access_token;
-          }
-
-          function nextVersionCode(tracks, explicit) {
-            let max = 0;
-            for (const track of tracks) {
-              for (const release of track.releases || []) {
-                for (const code of release.versionCodes || []) {
-                  const value = Number(code);
-                  if (Number.isSafeInteger(value) && value > max) max = value;
-                }
-              }
-            }
-            const raw = explicit === undefined || explicit === null ? '' : String(explicit).trim();
-            if (raw !== '') {
-              if (!/^[0-9]+$/.test(raw)) {
-                throw new Error('version_code must be a positive integer');
-              }
-              const code = Number(raw);
-              if (!Number.isSafeInteger(code) || code < 1 || code > 2000000000) {
-                throw new Error('version_code must be an integer from 1 to 2000000000');
-              }
-              if (code <= max) {
-                throw new Error(`version_code ${code} is not higher than the highest version code already on Play (${max})`);
-              }
-              return code;
-            }
-            const next = Math.max(max + 1, 1);
-            if (next > 2000000000) {
-              throw new Error('no versionCode left under 2000000000');
-            }
-            return next;
-          }
-
-          const account = JSON.parse(readFileSync(process.env.PLAY_SA_PATH, 'utf8'));
-          const token = await accessToken(account);
-          const editResponse = await fetch(
-            `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/edits`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json',
-              },
-              body: '{}',
-            }
-          );
-          if (editResponse.status === 404) {
-            console.error(`Play has no app for ${packageName}, or this service account cannot see it. Create the app in Play Console and invite the service account. This workflow does not create the app.`);
-            process.exit(1);
-          }
-          if (editResponse.status === 401 || editResponse.status === 403) {
-            console.error(`Play rejected the service account (${editResponse.status}). Invite it on ${packageName} with permission to release to the internal track. ${await playMessage(editResponse)}`);
-            process.exit(1);
-          }
-          if (!editResponse.ok) {
-            console.error(`Play edit failed (${editResponse.status}). ${await playMessage(editResponse)}`);
-            process.exit(1);
-          }
-          const edit = await editResponse.json();
-          const tracksResponse = await fetch(
-            `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/edits/${encodeURIComponent(edit.id)}/tracks`,
-            { headers: { Authorization: `Bearer ${token}` } }
-          );
-          if (!tracksResponse.ok) {
-            console.error(`Play tracks request failed (${tracksResponse.status}). ${await playMessage(tracksResponse)}`);
-            process.exit(1);
-          }
-          const tracksJson = await tracksResponse.json();
-          let versionCode;
-          try {
-            versionCode = nextVersionCode(tracksJson.tracks || [], process.env.INPUT_VERSION_CODE);
-          } catch (error) {
-            console.error(error.message);
-            process.exit(1);
-          }
-
-          appendFileSync(
-            process.env.GITHUB_ENV,
-            `\nANDROID_VERSION_CODE=${versionCode}\nANDROID_VERSION_NAME=${versionNameInput}\n`
-          );
-          console.log(`versionName=${versionNameInput} versionCode=${versionCode}`);
-          JS
+          node .github/scripts/resolve-store-versions.mjs
 
       - name: Write production web env for the bundled shell
         env:
