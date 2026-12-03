@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.47.1](https://github.com/bsa717a/metabolic/compare/v0.47.0...v0.47.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **nutrition:** make Just log today saves instant and show Sources as a link ([#411](https://github.com/bsa717a/metabolic/issues/411)) ([db112e2](https://github.com/bsa717a/metabolic/commit/db112e2baf3b5f955ceaf93da896cc700cd9b948))
+
 ## [0.47.0](https://github.com/bsa717a/metabolic/compare/v0.46.2...v0.47.0) (2026-12-02)
 
 
