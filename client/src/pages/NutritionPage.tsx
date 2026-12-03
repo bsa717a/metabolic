@@ -1,3 +1,6 @@
+import { useLoggedFoodEditor } from '../hooks/useLoggedFoodEditor';
+import { applyLoggedFoodChanges } from '../utils/loggedFoodAmount';
+import { LoggedFoodErrorToast } from '../components/nutrition/LoggedFoodRow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -153,7 +156,8 @@ export function NutritionPage() {
   const allMeals = useMemo(() => weekDays.flatMap((day) => day.meals), [weekDays]);
   const logActualMeal = allMeals.find((meal) => meal.id === logActualMealId);
 
-  const dayTotals = currentDayMeals.reduce(
+  const loggedFoodEditor = useLoggedFoodEditor(reloadWeek);
+  const dayTotals = currentDayMeals.map((meal) => applyLoggedFoodChanges(meal, loggedFoodEditor.changes).meal).reduce(
     (sum, meal) => ({
       plannedCalories: sum.plannedCalories + Number(meal.plannedCalories),
       plannedProtein: sum.plannedProtein + Number(meal.plannedProtein),
@@ -360,6 +364,7 @@ export function NutritionPage() {
             <div className="min-w-0 space-y-4">
               <MealPlanner
                 meals={currentDayMeals}
+                loggedFoodEditor={loggedFoodEditor}
                 selectedDate={selectedDate}
                 allowClientNote
                 onChange={() => void reloadWeek()}
@@ -415,7 +420,9 @@ export function NutritionPage() {
             </div>
           </div>
 
+      <LoggedFoodErrorToast error={loggedFoodEditor.error} />
       <EditMealPlanDrawer
+        loggedFoodEditor={loggedFoodEditor}
         open={Boolean(logActualMealId)}
         meal={logActualMeal}
         mode="ACTUAL"

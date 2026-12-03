@@ -1,11 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { Role } from '@prisma/client';
 import { z } from 'zod';
 import { requireAuth } from '../auth/requireAuth.js';
 import { requireAiConsent } from '../auth/requireAiConsent.js';
 import { requireFeature } from '../auth/requireFeature.js';
 import { canAccessUser } from '../auth/requireRole.js';
-import { addBlankMeal, addMealItem, applyMealForward, clearMealPlannedFoods, copyDayFromPreviousDay, copyDayPlanForward, copyDayPlanToDates, copyMealFromPreviousDay, createMeal, deleteMealItem, getMealsForDate, markMealEatenAsPlanned, saveBuiltDayPlan, setPlannedItemLogged, swapMeals, updateMealItem } from '../services/nutritionService.js';
+import { addBlankMeal, addMealItem, applyMealForward, clearMealPlannedFoods, copyDayFromPreviousDay, copyDayPlanForward, copyDayPlanToDates, copyMealFromPreviousDay, createMeal, deleteMealItem, getMealsForDate, markMealEatenAsPlanned, saveBuiltDayPlan, setPlannedItemLogged, swapMeals, updateLoggedMealItemAmount, updateMealItem } from '../services/nutritionService.js';
 import { ensureDailyLogByUserId } from '../services/dailyLogService.js';
 import { applyTemplateToDailyLog, getProgramDefaultTemplate, getTemplateForActor, listTemplatesForUser } from '../services/nutritionTemplateService.js';
 import { getGroceryShoppingList } from '../services/shoppingListService.js';
@@ -86,7 +86,21 @@ async function mealItemOwnerForActor(actor: { id: string; role: Role }, itemId: 
   return item.meal.userId;
 }
 
+export function registerMealItemAmountRoute(app: FastifyInstance, authenticate: preHandlerHookHandler = requireAuth) {
+  const amountBody = z.strictObject({ quantity: z.number().min(0.01).max(10000).multipleOf(0.01) });
+  app.patch('/api/meal-items/:id/amount', { preHandler: authenticate }, async (request, reply) => {
+    const parsed = amountBody.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Enter an amount from 0.01 to 10,000 with up to two decimal places.' });
+    }
+    const itemId = (request.params as { id: string }).id;
+    const ownerId = await mealItemOwnerForActor(request.appUser!, itemId);
+    return updateLoggedMealItemAmount(ownerId, itemId, parsed.data.quantity);
+  });
+}
+
 export async function nutritionRoutes(app: FastifyInstance) {
+  registerMealItemAmountRoute(app);
   registerMealNoteRoutes(app);
   app.get('/api/daily-logs/:date/meals', { preHandler: requireAuth }, async (request) => getMealsForDate(request.appUser!.id, (request.params as { date: string }).date));
   app.post('/api/daily-logs/:date/ensure', { preHandler: requireAuth }, async (request) => {

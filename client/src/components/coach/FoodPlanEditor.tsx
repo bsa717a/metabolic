@@ -1,3 +1,5 @@
+import { useLoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { LoggedFoodErrorToast } from '../nutrition/LoggedFoodRow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, getWeekDates, startOfWeek } from '../../services/api';
 import type { CoachClientPlanStatus, Meal, NutritionPlanTemplateSummary, PlanPeriodInfo } from '../../types';
@@ -86,6 +88,7 @@ export function FoodPlanEditor({
     void loadMeals();
   }, [loadMeals]);
 
+  const loggedFoodEditor = useLoggedFoodEditor(() => loadMeals({ silent: true }));
   const dailyTotal = meals.reduce((sum, meal) => sum + Number(meal.plannedCalories), 0);
   const periodKey = `${clientId}:${planDate}`;
   const [planPeriodState, setPlanPeriodState] = useState<{ key: string; period: PlanPeriodInfo | null } | null>(null);
@@ -247,6 +250,7 @@ export function FoodPlanEditor({
       ) : (
         <MealPlanner
           meals={meals}
+          loggedFoodEditor={loggedFoodEditor}
           selectedDate={planDate}
           allowClientNote
           onChange={() => loadMeals({ silent: true })}
@@ -254,7 +258,9 @@ export function FoodPlanEditor({
         />
       )}
 
+      <LoggedFoodErrorToast error={loggedFoodEditor.error} />
       <EditMealPlanDrawer
+        loggedFoodEditor={loggedFoodEditor}
         open={Boolean(logActualMealId)}
         meal={meals.find((meal) => meal.id === logActualMealId)}
         mode="ACTUAL"

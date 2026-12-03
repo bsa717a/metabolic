@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import type { LoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { LoggedFoodRow } from './LoggedFoodRow';
 import type { Meal, MealItem } from '../../types';
 import { api } from '../../services/api';
 import { foodEmoji } from '../../utils/foodEmoji';
@@ -30,11 +31,13 @@ function formatMacros(item: Pick<MealItem, 'calories' | 'protein' | 'carbs' | 'f
 export function PlannedItemChecklist({
   meal,
   onChange,
+  editor,
   allowLogging = true,
   reading = false
 }: {
   meal: Meal;
   onChange: () => void | Promise<void>;
+  editor: LoggedFoodEditor;
   allowLogging?: boolean;
   /** Nutrition page: larger lines, portion under the name, kcal in its own column. */
   reading?: boolean;
@@ -44,8 +47,6 @@ export function PlannedItemChecklist({
   const [pendingLogged, setPendingLogged] = useState<Record<string, boolean>>({});
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const extraActualItems = actualItems.filter((item) => !item.linkedPlannedItemId);
 
   function isItemLogged(plannedItem: MealItem) {
     if (plannedItem.id in pendingLogged) return pendingLogged[plannedItem.id];
@@ -81,20 +82,7 @@ export function PlannedItemChecklist({
     }
   }
 
-  async function deleteActualItem(itemId: string) {
-    setToggleError(null);
-    setDeletingId(itemId);
-    try {
-      await api(`/api/meal-items/${itemId}`, { method: 'DELETE' });
-      await onChange();
-    } catch (error) {
-      setToggleError(error instanceof Error ? error.message : 'Could not delete this food.');
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
-  if (!plannedItems.length && !extraActualItems.length) {
+  if (!plannedItems.length && !actualItems.length) {
     return <p className="px-3 pb-3 text-sm text-slate-500">No foods planned for this meal.</p>;
   }
 
@@ -164,53 +152,11 @@ export function PlannedItemChecklist({
             </li>
           );
         })}
-        {extraActualItems.map((item) => {
-          const shown = displayPortionMacros({
-            quantity: Number(item.quantity),
-            unit: item.unit,
-            name: item.nameSnapshot,
-            calories: Number(item.calories),
-            protein: Number(item.protein),
-            carbs: Number(item.carbs),
-            fat: Number(item.fat)
-          });
-          return (
-          <li
-            key={item.id}
-            className={`flex items-start rounded-xl bg-brand-gold/15 text-app-text ring-1 ring-brand-gold/20 ${reading ? 'gap-3 px-2 py-3' : 'gap-2 px-2 py-1.5 text-sm'}`}
-          >
-            <button
-              type="button"
-              className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-app-text-muted transition hover:bg-red-500/10 hover:text-red-500 disabled:opacity-50"
-              disabled={deletingId === item.id}
-              aria-label={`Delete ${item.nameSnapshot}`}
-              onClick={() => void deleteActualItem(item.id)}
-            >
-              <Trash2 size={14} />
-            </button>
-            <span className={`shrink-0 text-center ${reading ? 'mt-0.5 w-6 text-lg leading-6' : 'w-5'}`} aria-hidden>
-              {foodEmoji(item.nameSnapshot)}
-            </span>
-            {reading ? (
-              <div className="flex min-w-0 flex-1 items-start justify-between gap-6">
-                <div className="min-w-0">
-                  <p className="text-lg font-semibold leading-7">{item.nameSnapshot}</p>
-                  <p className="mt-1 text-base leading-6 text-app-text-muted">{formatPortion(shown.quantity, item.unit, item.nameSnapshot)}</p>
-                </div>
-                <p className="shrink-0 pt-1 text-right leading-7">
-                  <span className="text-lg font-semibold tabular-nums">{Math.round(shown.calories)}</span>
-                  <span className="text-sm font-medium text-app-text-muted"> kcal</span>
-                </p>
-              </div>
-            ) : (
-              <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                <span className="min-w-0 font-medium">{formatItemLine(item)}</span>
-                <span className="shrink-0 text-app-text-muted">{formatMacros(item)}</span>
-              </div>
-            )}
+        {actualItems.map((item) => (
+          <li key={item.id}>
+            <LoggedFoodRow item={item} editor={editor} className="rounded-xl bg-brand-gold/15 ring-1 ring-brand-gold/20" />
           </li>
-          );
-        })}
+        ))}
       </ul>
     </div>
   );

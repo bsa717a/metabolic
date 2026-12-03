@@ -1,3 +1,6 @@
+import { applyLoggedFoodChanges } from '../../utils/loggedFoodAmount';
+import { useLoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { LoggedFoodErrorToast } from '../nutrition/LoggedFoodRow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
@@ -230,7 +233,8 @@ export function CoachDayNutritionEditor({
   const daySelectedMeal = meals.find((meal) => meal.id === effectiveSelectedMealId);
   const logActualMeal = meals.find((meal) => meal.id === logActualMealId);
 
-  const dayTotals = meals.reduce(
+  const loggedFoodEditor = useLoggedFoodEditor(reloadMeals);
+  const dayTotals = meals.map((meal) => applyLoggedFoodChanges(meal, loggedFoodEditor.changes).meal).reduce(
     (sum, meal) => ({
       plannedCalories: sum.plannedCalories + Number(meal.plannedCalories),
       plannedProtein: sum.plannedProtein + Number(meal.plannedProtein),
@@ -448,6 +452,7 @@ export function CoachDayNutritionEditor({
                 <MealPlanner
                   ref={plannerRef}
                   meals={meals}
+                  loggedFoodEditor={loggedFoodEditor}
                   selectedDate={selectedDate}
                   onChange={() => void reloadMeals()}
                   onLogActual={(mealId) => {
@@ -535,7 +540,9 @@ export function CoachDayNutritionEditor({
         </div>
       )}
 
+      <LoggedFoodErrorToast error={loggedFoodEditor.error} />
       <EditMealPlanDrawer
+        loggedFoodEditor={loggedFoodEditor}
         open={Boolean(logActualMealId)}
         meal={logActualMeal}
         mode="ACTUAL"

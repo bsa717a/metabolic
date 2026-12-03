@@ -1,3 +1,6 @@
+import { useLoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { applyLoggedFoodChanges } from '../../utils/loggedFoodAmount';
+import { LoggedFoodErrorToast, LoggedFoodRow } from '../nutrition/LoggedFoodRow';
 import { MealFoodLookup } from './MealFoodLookup';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -260,9 +263,20 @@ export function TodayNutrition({
     setPendingActuals(next);
   }
 
+  const editor = useLoggedFoodEditor(async () => {
+    setRecentTick((tick) => tick + 1);
+    await onChange();
+  });
+  const editChanges = editor.changes;
+  const editedDay = useMemo(
+    () => mealsForParse.map((meal) => applyLoggedFoodChanges(meal, editChanges)),
+    [mealsForParse, editChanges]
+  );
+  const editedMeals = meals.map((meal) => applyLoggedFoodChanges(meal, editChanges).meal);
+
   useEffect(() => {
-    onPendingActualsChange?.(sumActuals(pendingActuals));
-  }, [onPendingActualsChange, pendingActuals]);
+    onPendingActualsChange?.(sumActuals([...pendingActuals, ...editedDay.map(({ delta }) => delta)]));
+  }, [onPendingActualsChange, pendingActuals, editedDay]);
 
   useEffect(() => {
     if (!logToast) return;
@@ -742,7 +756,7 @@ export function TodayNutrition({
         <div className="space-y-3">
           <FoodSearch
             autoFocus
-            disabled={foodSaveBusy}
+            disabled={foodSaveBusy || editor.busy}
             recentFoods={recentFoods}
             recentLoading={recentLoading}
             onSelectRecent={(food) =>
@@ -777,16 +791,13 @@ export function TodayNutrition({
               <p className="shrink-0 text-sm text-app-text-muted">{Math.round(Number(item.calories))} kcal</p>
             </div>
           ))}
-          {loggedActuals(mealsForParse).map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-3 rounded-2xl bg-app-muted p-3">
-              <p className="min-w-0 font-semibold text-app-text">{item.nameSnapshot}</p>
-              <p className="shrink-0 text-sm text-app-text-muted">{Math.round(Number(item.calories))} kcal</p>
-            </div>
+          {loggedActuals(editedDay.map(({ meal }) => meal)).map((item) => (
+            <LoggedFoodRow key={item.id} item={item} editor={{ ...editor, busy: editor.busy || foodSaveBusy }} className="rounded-2xl bg-app-muted" />
           ))}
         </div>
       ) : meals.length > 0 ? (
         <div className="space-y-3">
-          {meals.map((meal) => {
+          {editedMeals.map((meal) => {
             const expanded = foodsOpen(meal.id);
             const plannedCount = (meal.items ?? []).filter((item) => item.type === 'PLANNED').length;
             const plannedTime = formatPlannedTime(meal.plannedTime);
@@ -824,7 +835,7 @@ export function TodayNutrition({
                 </div>
                 {expanded && (
                   <>
-                    <PlannedItemChecklist meal={meal} onChange={() => void onChange()} reading={showPlanToggle} />
+                    <PlannedItemChecklist meal={meal} editor={editor} onChange={async () => { await onChange(); }} reading={showPlanToggle} />
                     {enableMealFoodLookup && (
                       <MealFoodLookup mealId={meal.id} mealName={meal.name} onChange={() => void (onFoodAdded ?? onChange)()} />
                     )}
@@ -1081,6 +1092,7 @@ export function TodayNutrition({
           {suggestionSaving && <p className="text-sm text-app-text-muted">Logging {suggestionSaving}...</p>}
         </div>
       </Drawer>
+      <LoggedFoodErrorToast error={editor.error} />
       {logToast && (
         <p
           role="alert"

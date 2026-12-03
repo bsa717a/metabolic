@@ -226,6 +226,44 @@ export async function updateMealItem(userId: string, itemId: string, data: Recor
   });
 }
 
+export async function updateLoggedMealItemAmount(userId: string, itemId: string, quantity: number) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const item = await prisma.$transaction(async (tx) => {
+        const existing = await tx.mealItem.findFirst({
+          where: { id: itemId, type: MealItemType.ACTUAL, meal: { userId } },
+          include: { meal: true }
+        });
+        if (!existing) throw Object.assign(new Error('Logged food not found.'), { statusCode: 404 });
+        const { meal, ...snapshot } = existing;
+        if (snapshot.quantity.equals(quantity)) return snapshot;
+
+        const nutrients = [existing.calories, existing.protein, existing.carbs, existing.fat];
+        if (existing.quantity.lte(0) && nutrients.some((value) => !value.isZero())) {
+          throw Object.assign(new Error('This food has no valid original amount to scale from.'), { statusCode: 422 });
+        }
+        const factor = existing.quantity.gt(0) ? new Prisma.Decimal(quantity).div(existing.quantity) : new Prisma.Decimal(0);
+        const [calories, protein, carbs, fat] = nutrients.map((value) => value.mul(factor).toDecimalPlaces(2));
+        if ([calories, protein, carbs, fat].some((value) => value.abs().gte(100_000_000))) {
+          throw Object.assign(new Error('This amount exceeds the supported nutrition range.'), { statusCode: 422 });
+        }
+
+        const updated = await tx.mealItem.update({
+          where: { id: itemId },
+          data: { quantity, calories, protein, carbs, fat }
+        });
+        await recalculateMealTotals(existing.mealId, tx, { actualOnly: true });
+        await recalculateDailyLogTotals(meal.dailyLogId, tx);
+        return updated;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      scheduleMealActivity(userId, item.mealId);
+      return item;
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') throw error;
+    }
+  }
+}
+
 export async function moveMealItemsToMeal(userId: string, itemIds: string[], targetMealId: string) {
   if (!itemIds.length) throw new Error('No items to move.');
 
@@ -257,7 +295,7 @@ export async function deleteMealItem(userId: string, itemId: string) {
       await tx.mealItem.deleteMany({ where: { linkedPlannedItemId: itemId } });
     }
     await tx.mealItem.delete({ where: { id: itemId } });
-    await recalculateMealTotals(existing.mealId, tx);
+    await recalculateMealTotals(existing.mealId, tx, { actualOnly: existing.type === MealItemType.ACTUAL });
     return recalculateDailyLogTotals(existing.meal.dailyLogId, tx);
   });
 }
