@@ -152,11 +152,18 @@ test('store workflows run after a successful release deploy and nowhere else aut
   const deploy = readFileSync(new URL('../workflows/deploy.yml', import.meta.url), 'utf8');
   assert.match(deploy, /gh workflow run ios-testflight\.yml/);
   assert.match(deploy, /gh workflow run android-play\.yml/);
-  assert.match(deploy, /--ref "\$\{\{ github\.sha \}\}"/);
+  assert.match(deploy, /--ref main -f "release_sha=\$\{\{ github\.sha \}\}"/);
+  assert.doesNotMatch(deploy, /--ref "\$\{\{ github\.sha \}\}"/);
+  assert.match(deploy, /git log -1 --format=%B "\$GITHUB_SHA"/);
   assert.match(deploy, /actions: write/);
   assert.match(deploy, /chore\(main\): release /);
   assert.match(deploy, /release-please--branches--main/);
-  assert.match(deploy, /success\(\)/);
+  const storeJob = deploy.slice(deploy.indexOf('\n  store:'));
+  const storeIf = storeJob.slice(0, storeJob.indexOf('\n    steps:'));
+  assert.match(storeIf, /if: success\(\)/);
+  assert.doesNotMatch(storeIf, /head_commit/);
+  assert.doesNotMatch(deploy, /github\.event\.head_commit/);
+  assert.match(deploy, /exit 0/);
   assert.doesNotMatch(deploy, /workflow_run:/);
 
   for (const file of ['ios-testflight.yml', 'android-play.yml']) {
@@ -167,7 +174,10 @@ test('store workflows run after a successful release deploy and nowhere else aut
     assert.doesNotMatch(header, /\n {2}(push|pull_request):/);
     assert.match(workflow, /cancel-in-progress: false/);
     assert.match(workflow, /resolve-store-versions\.mjs/);
-    assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
+    assert.match(workflow, /release_sha:/);
+    assert.match(workflow, /ref: \$\{\{ inputs\.release_sha \|\| github\.sha \}\}/);
+    assert.match(workflow, /\[0-9a-f\]\{40\}/);
+    assert.match(workflow, /git merge-base --is-ancestor "\$RELEASE_SHA" origin\/main/);
     assert.doesNotMatch(workflow, /default: '1\.0'/);
   }
 

@@ -92,25 +92,33 @@ jobs:
             --format='value(status.url)')"
           curl -fsS "${API_URL}/health"
 
-  # Runs only after deploy succeeds, and only for a release-please release
-  # commit (merge subject contains release-please--branches--main, or the
-  # message contains "chore(main): release "). Other main pushes deploy
-  # the web app and do not build the stores.
+  # Runs after deploy succeeds. Release-please starts Deploy by
+  # dispatch, and that event has no commit message, so the release check
+  # reads the deployed commit itself. A non-release commit
+  # exits 0 and does not dispatch. gh workflow run --ref accepts a branch
+  # or tag, not a SHA, so the commit is an input and the ref is main.
   store:
     needs: deploy
-    if: >-
-      success() &&
-      (contains(github.event.head_commit.message, 'chore(main): release ') ||
-       contains(github.event.head_commit.message, 'release-please--branches--main'))
+    if: success()
     runs-on: ubuntu-latest
     permissions:
       actions: write
       contents: read
     steps:
+      - name: Checkout the deployed commit
+        uses: actions/checkout@v4
+
       - name: Dispatch TestFlight and Play internal
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh workflow run ios-testflight.yml --repo "${{ github.repository }}" --ref "${{ github.sha }}"
-          gh workflow run android-play.yml --repo "${{ github.repository }}" --ref "${{ github.sha }}"
+          message="$(git log -1 --format=%B "$GITHUB_SHA")"
+          if printf '%s\n' "$message" | grep -Fq 'chore(main): release ' \
+            || printf '%s\n' "$message" | grep -Fq 'release-please--branches--main'; then
+            gh workflow run ios-testflight.yml --repo "${{ github.repository }}" --ref main -f "release_sha=${{ github.sha }}"
+            gh workflow run android-play.yml --repo "${{ github.repository }}" --ref main -f "release_sha=${{ github.sha }}"
+          else
+            echo "Not a release-please release commit. Store builds stay idle."
+            exit 0
+          fi

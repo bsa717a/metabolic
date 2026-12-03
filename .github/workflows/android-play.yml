@@ -48,6 +48,10 @@ on:
         description: 'versionName override. Empty = one patch above the latest approved App Store version (or the higher open train).'
         required: false
         type: string
+      release_sha:
+        description: '40-hex commit to build. Empty = the ref selected for this run. Must be an ancestor of main.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -78,7 +82,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          # Deploy passes the commit it shipped. A hand run with an empty
+          # release_sha uses the ref chosen in the Actions UI.
+          ref: ${{ inputs.release_sha || github.sha }}
+
+      - name: Require release_sha on main
+        if: inputs.release_sha != ''
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::release_sha must be a 40-character hex SHA"
+            exit 1
+          fi
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$RELEASE_SHA" origin/main; then
+            echo "::error::release_sha is not an ancestor of origin/main"
+            exit 1
+          fi
 
       - name: Remember the main SHA
         run: echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"

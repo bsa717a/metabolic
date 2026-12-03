@@ -63,10 +63,12 @@ naturally re-triggers Deploy. Without the secret, the workflow still auto-merges
 
 Nothing is published to npm. You do not need to open or merge the release PR by hand.
 
-When that release commit's **Deploy** workflow succeeds, Deploy dispatches
-**iOS TestFlight** and **Android Play** on that commit (`gh workflow run`).
-A listener on Deploy's completion does not start, because release-please
-merges with `GITHUB_TOKEN`. They upload to TestFlight and the Play
+When that release commit's **Deploy** workflow succeeds, Deploy reads that
+commit's message (push and `workflow_dispatch` both) and dispatches
+**iOS TestFlight** and **Android Play** with `--ref main` and
+`release_sha` set to the deployed commit. `gh workflow run --ref` does
+not accept a raw SHA. A listener on Deploy's completion does not start,
+because release-please merges with `GITHUB_TOKEN`. They upload to TestFlight and the Play
 internal track only. They do not submit for App Review and they do not promote
 a Play track. Other pushes to `main` deploy the web app and do not build the
 stores. Store marketing versions are `1.0.x` (one patch above the latest
