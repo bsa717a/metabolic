@@ -21,6 +21,7 @@ import {
   type LevelRequirement
 } from './definitions.js';
 import { getDiscovery } from '../guidedJourney/curriculum/index.js';
+import { planBadgeWrites } from './badgeWrites.js';
 
 export type ProgressionCelebration = {
   type: 'level_complete' | 'badge_earned';
@@ -504,46 +505,38 @@ async function evaluateBadges(userId: string): Promise<ProgressionCelebration[]>
     recovery_daily_win: 0
   };
 
-  for (const badge of BADGE_DEFINITIONS) {
-    const value = metrics[badge.requirementType] ?? 0;
-    const earned = value >= badge.requirementThreshold;
-    const existing = await prisma.userBadge.findUnique({
-      where: { userId_badgeId: { userId, badgeId: badge.id } }
+  const existing = await prisma.userBadge.findMany({
+    where: { userId, badgeId: { in: BADGE_DEFINITIONS.map((badge) => badge.id) } }
+  });
+  const now = new Date();
+  const writes = planBadgeWrites(metrics, existing, now);
+  await Promise.all(
+    writes.map((write) =>
+      prisma.userBadge.upsert({
+        where: { userId_badgeId: { userId, badgeId: write.badgeId } },
+        create: {
+          userId,
+          badgeId: write.badgeId,
+          status: write.status,
+          progress: write.progress,
+          earnedAt: write.earnedAt
+        },
+        update: {
+          status: write.status,
+          progress: write.progress,
+          ...(write.earnedAt ? { earnedAt: write.earnedAt } : {})
+        }
+      })
+    )
+  );
+  for (const write of writes) {
+    if (!write.celebrate) continue;
+    celebrations.push({
+      type: 'badge_earned',
+      badgeId: write.badgeId,
+      badgeName: write.badgeName,
+      badgeDescription: write.badgeDescription
     });
-
-    if (earned) {
-      if (!existing || existing.status !== BadgeStatus.EARNED) {
-        await prisma.userBadge.upsert({
-          where: { userId_badgeId: { userId, badgeId: badge.id } },
-          create: {
-            userId,
-            badgeId: badge.id,
-            status: BadgeStatus.EARNED,
-            progress: badge.requirementThreshold,
-            earnedAt: new Date()
-          },
-          update: {
-            status: BadgeStatus.EARNED,
-            progress: badge.requirementThreshold,
-            earnedAt: existing?.earnedAt ?? new Date()
-          }
-        });
-        celebrations.push({
-          type: 'badge_earned',
-          badgeId: badge.id,
-          badgeName: badge.name,
-          badgeDescription: badge.description
-        });
-      }
-    } else {
-      const progress = Math.min(value, badge.requirementThreshold);
-      const status = progress > 0 ? BadgeStatus.IN_PROGRESS : BadgeStatus.LOCKED;
-      await prisma.userBadge.upsert({
-        where: { userId_badgeId: { userId, badgeId: badge.id } },
-        create: { userId, badgeId: badge.id, status, progress },
-        update: { status, progress }
-      });
-    }
   }
 
   return celebrations;
