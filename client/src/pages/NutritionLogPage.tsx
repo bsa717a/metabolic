@@ -28,8 +28,10 @@ export function NutritionLogPage({
       const data = await api<Meal[]>(`/api/daily-logs/${date}/meals`);
       setMeals(data);
       setError('');
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load meals.');
+      return false;
     } finally {
       setLoading(false);
     }

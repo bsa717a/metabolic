@@ -7,13 +7,19 @@ import { usePhotoPicker } from '../../hooks/usePhotoPicker';
 import { FoodSearch } from '../nutrition/FoodSearch';
 import { api, todayDateParam, todayKey } from '../../services/api';
 import { chooseJustLogMeal, JUST_LOG_MEAL_NAME } from '../../utils/justLogMeal';
+import {
+  claimFoodSave,
+  reconcileSavedPending,
+  sumActuals,
+  type PendingActual
+} from '../../utils/justLogOptimistic';
 import { readJustLogToday, writeJustLogToday } from '../../utils/justLogToday';
 import type { RecentlyEatenFood } from '../../utils/loggedPortion';
 import { isWaterLogRequest } from '../../utils/waterLog';
 import { parseFoodEntry } from '../../utils/foodEntryParse';
 import { MealTypeIcon } from '../nutrition/MealTypeIcon';
 import { PlannedItemChecklist } from '../nutrition/PlannedItemChecklist';
-import { SourcesBesideTargets } from '../nutrition/SourcesLink';
+import { SourcesLink } from '../nutrition/SourcesLink';
 import { MealStatusMenu } from '../nutrition/MealStatusMenu';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -191,12 +197,13 @@ export function TodayNutrition({
   onPlanExpandedChange,
   enableMealFoodLookup = false,
   onFoodAdded,
-  planSaveError = ''
+  planSaveError = '',
+  onPendingActualsChange
 }: {
   meals: Meal[];
   /** Full day meal list for add-food parsing; dashboard `meals` may hide untouched planned slots. */
   allMeals?: Meal[];
-  onChange: () => void | Promise<void>;
+  onChange: () => void | Promise<void | boolean>;
   /** Home and the nutrition page. The choice is the account setting, not browser storage. */
   showPlanToggle?: boolean;
   planExpanded?: boolean;
@@ -204,6 +211,8 @@ export function TodayNutrition({
   planSaveError?: string;
   enableMealFoodLookup?: boolean;
   onFoodAdded?: () => void | Promise<void>;
+  /** Home rings add this on top of server actuals until the refresh includes the food. */
+  onPendingActualsChange?: (pending: { calories: number; protein: number; carbs: number; fat: number }) => void;
 }) {
   const mealsForParse = allMeals ?? meals;
   const { accepted, openReview } = useAiConsent();
@@ -238,8 +247,41 @@ export function TodayNutrition({
   const [recentLoading, setRecentLoading] = useState(() => readJustLogToday());
   const [recentTick, setRecentTick] = useState(0);
   const [quickLogError, setQuickLogError] = useState<string | null>(null);
-  const [quickLogging, setQuickLogging] = useState(false);
+  const [pendingActuals, setPendingActuals] = useState<PendingActual[]>([]);
+  const [foodSaveBusy, setFoodSaveBusy] = useState(false);
+  const [logToast, setLogToast] = useState<string | null>(null);
+  const pendingActualsRef = useRef<PendingActual[]>([]);
+  const serverActualCountRef = useRef<number | null>(null);
+  const foodSaveLock = useRef(false);
   const pendingMealRef = useRef<Promise<string> | null>(null);
+
+  function updatePendingActuals(next: PendingActual[]) {
+    pendingActualsRef.current = next;
+    setPendingActuals(next);
+  }
+
+  useEffect(() => {
+    onPendingActualsChange?.(sumActuals(pendingActuals));
+  }, [onPendingActualsChange, pendingActuals]);
+
+  useEffect(() => {
+    if (!logToast) return;
+    const timer = window.setTimeout(() => setLogToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [logToast]);
+
+  useEffect(() => {
+    const serverCount = loggedActuals(mealsForParse).length;
+    if (serverActualCountRef.current === null) {
+      serverActualCountRef.current = serverCount;
+      return;
+    }
+    const reconciled = reconcileSavedPending(pendingActualsRef.current, serverActualCountRef.current, serverCount);
+    serverActualCountRef.current = reconciled.serverCount;
+    if (reconciled.pending.length !== pendingActualsRef.current.length) {
+      updatePendingActuals(reconciled.pending);
+    }
+  }, [mealsForParse]);
 
   useEffect(() => {
     if (!justLogToday) return;
@@ -294,30 +336,61 @@ export function TodayNutrition({
     carbs: number;
     fat: number;
   }) {
-    setQuickLogging(true);
+    if (!claimFoodSave(foodSaveLock)) return;
+    setFoodSaveBusy(true);
+    const pending: PendingActual = {
+      id: `pending-${crypto.randomUUID()}`,
+      name: food.name,
+      quantity: Number(food.quantity) || 1,
+      unit: food.unit || 'serving',
+      calories: Number(food.calories) || 0,
+      protein: Number(food.protein) || 0,
+      carbs: Number(food.carbs) || 0,
+      fat: Number(food.fat) || 0,
+      foodId: food.foodId || null,
+      saved: false
+    };
+    updatePendingActuals([pending, ...pendingActualsRef.current]);
     setQuickLogError(null);
+    setLogToast(null);
     try {
-      const mealId = await ensureMealId();
-      await api(`/api/meals/${mealId}/items`, {
-        method: 'POST',
-        body: JSON.stringify({
-          foodId: food.foodId || undefined,
-          type: 'ACTUAL',
-          nameSnapshot: food.name,
-          quantity: Number(food.quantity) || 1,
-          unit: food.unit || 'serving',
-          calories: Number(food.calories) || 0,
-          protein: Number(food.protein) || 0,
-          carbs: Number(food.carbs) || 0,
-          fat: Number(food.fat) || 0
-        })
-      });
+      try {
+        const mealId = await ensureMealId();
+        const started = performance.now();
+        await api(`/api/meals/${mealId}/items`, {
+          method: 'POST',
+          body: JSON.stringify({
+            foodId: food.foodId || undefined,
+            type: 'ACTUAL',
+            nameSnapshot: pending.name,
+            quantity: pending.quantity,
+            unit: pending.unit,
+            calories: pending.calories,
+            protein: pending.protein,
+            carbs: pending.carbs,
+            fat: pending.fat
+          })
+        });
+        console.info(`[just-log] POST /api/meals/${mealId}/items ${Math.round(performance.now() - started)}ms`);
+      } catch (err) {
+        updatePendingActuals(pendingActualsRef.current.filter((item) => item.id !== pending.id));
+        const message = err instanceof Error ? err.message : 'Could not log that food.';
+        setQuickLogError(message);
+        setLogToast(message);
+        return;
+      }
+
+      updatePendingActuals(
+        pendingActualsRef.current.map((item) => (item.id === pending.id ? { ...item, saved: true } : item))
+      );
       setRecentTick((tick) => tick + 1);
-      await onChange();
-    } catch (err) {
-      setQuickLogError(err instanceof Error ? err.message : 'Could not log that food.');
+      const refreshed = await onChange();
+      if (refreshed !== false) {
+        updatePendingActuals(pendingActualsRef.current.filter((item) => item.id !== pending.id));
+      }
     } finally {
-      setQuickLogging(false);
+      foodSaveLock.current = false;
+      setFoodSaveBusy(false);
     }
   }
 
@@ -644,7 +717,7 @@ export function TodayNutrition({
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-brand-navy dark:text-brand-off-white">Today&apos;s Nutrition</h2>
-          <SourcesBesideTargets className="mt-1" />
+          <SourcesLink className="mt-1" />
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <button type="button" className="whitespace-nowrap text-sm font-semibold text-brand-green" onClick={toggleJustLog}>
@@ -669,6 +742,7 @@ export function TodayNutrition({
         <div className="space-y-3">
           <FoodSearch
             autoFocus
+            disabled={foodSaveBusy}
             recentFoods={recentFoods}
             recentLoading={recentLoading}
             onSelectRecent={(food) =>
@@ -696,8 +770,13 @@ export function TodayNutrition({
               })
             }
           />
-          {quickLogging && <p className="text-sm text-app-text-muted">Logging food…</p>}
           {quickLogError && <p className="text-sm text-red-600">{quickLogError}</p>}
+          {pendingActuals.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-3 rounded-2xl bg-app-muted p-3">
+              <p className="min-w-0 font-semibold text-app-text">{item.name}</p>
+              <p className="shrink-0 text-sm text-app-text-muted">{Math.round(Number(item.calories))} kcal</p>
+            </div>
+          ))}
           {loggedActuals(mealsForParse).map((item) => (
             <div key={item.id} className="flex items-center justify-between gap-3 rounded-2xl bg-app-muted p-3">
               <p className="min-w-0 font-semibold text-app-text">{item.nameSnapshot}</p>
@@ -732,7 +811,7 @@ export function TodayNutrition({
                       {plannedCount > 0 && ` · ${plannedCount} item${plannedCount === 1 ? '' : 's'}`}
                     </p>
                   </button>
-                  <MealStatusMenu meal={meal} onChange={onChange} />
+                  <MealStatusMenu meal={meal} onChange={() => void onChange()} />
                   <button
                     type="button"
                     className="grid h-8 w-8 shrink-0 place-items-center text-app-text-muted"
@@ -745,8 +824,10 @@ export function TodayNutrition({
                 </div>
                 {expanded && (
                   <>
-                    <PlannedItemChecklist meal={meal} onChange={onChange} reading={showPlanToggle} />
-                    {enableMealFoodLookup && <MealFoodLookup mealId={meal.id} mealName={meal.name} onChange={onFoodAdded ?? onChange} />}
+                    <PlannedItemChecklist meal={meal} onChange={() => void onChange()} reading={showPlanToggle} />
+                    {enableMealFoodLookup && (
+                      <MealFoodLookup mealId={meal.id} mealName={meal.name} onChange={() => void (onFoodAdded ?? onChange)()} />
+                    )}
                     {showPlanToggle && (
                       <div className="px-3 pb-3">
                         <button
@@ -1000,6 +1081,14 @@ export function TodayNutrition({
           {suggestionSaving && <p className="text-sm text-app-text-muted">Logging {suggestionSaving}...</p>}
         </div>
       </Drawer>
+      {logToast && (
+        <p
+          role="alert"
+          className="fixed bottom-4 left-1/2 z-[200] max-w-sm -translate-x-1/2 rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm text-red-600 shadow-lg"
+        >
+          {logToast}
+        </p>
+      )}
     </Card>
   );
 }

@@ -5,6 +5,7 @@ import { n } from '../utils/numbers.js';
 import { recalculateDailyLogTotals, recalculateMealTotals } from './totalsService.js';
 import { ensureDailyLogByUserId } from './dailyLogService.js';
 import { notifyMealActivity } from '../gamification/mealActivity.js';
+import { scheduleMealActivity } from '../gamification/scheduleMealActivity.js';
 import { dedupeMealsByNumber } from '../utils/dedupeMealsByNumber.js';
 import { withClientNotes } from './mealNoteService.js';
 
@@ -163,11 +164,17 @@ export async function markMealEatenAsPlanned(userId: string, mealId: string) {
   });
 }
 
-export async function addMealItem(userId: string, mealId: string, data: Record<string, unknown>) {
+export async function addMealItem(
+  userId: string,
+  mealId: string,
+  data: Record<string, unknown>,
+  options?: { deferActivity?: boolean }
+) {
   const itemType = (data.type as MealItemType | undefined) ?? MealItemType.ACTUAL;
-  return prisma.$transaction(async (tx) => {
+  const started = Date.now();
+  const item = await prisma.$transaction(async (tx) => {
     const meal = await tx.meal.findFirstOrThrow({ where: { id: mealId, userId } });
-    const item = await tx.mealItem.create({
+    const created = await tx.mealItem.create({
       data: {
         mealId,
         foodId: (data.foodId as string | undefined) ?? null,
@@ -183,11 +190,18 @@ export async function addMealItem(userId: string, mealId: string, data: Record<s
     });
     await recalculateMealTotals(mealId, tx);
     await recalculateDailyLogTotals(meal.dailyLogId, tx);
-    return item;
-  }).then(async (item) => {
-    if (itemType === MealItemType.ACTUAL) await notifyMealActivity(userId, mealId);
-    return item;
+    return created;
   });
+  console.info(`[addMealItem] write ${Date.now() - started}ms meal=${mealId} type=${itemType}`);
+  // notifyMealActivity → recordFoodLogDay → runProgressionEvaluation loads every
+  // daily log and meal for the user, then find+upserts each of the 24 badges in
+  // sequence. That is not part of storing the food. The items route defers it so
+  // the POST returns after the item and totals write.
+  if (itemType === MealItemType.ACTUAL) {
+    if (options?.deferActivity) scheduleMealActivity(userId, mealId);
+    else await notifyMealActivity(userId, mealId);
+  }
+  return item;
 }
 
 export async function updateMealItem(userId: string, itemId: string, data: Record<string, unknown>) {
