@@ -79,7 +79,9 @@ jobs:
         with:
           # Deploy passes the commit it shipped. A hand run with an empty
           # release_sha uses the ref chosen in the Actions UI.
+          # Full history so release_sha is still an ancestor after main moves.
           ref: ${{ inputs.release_sha || github.sha }}
+          fetch-depth: 0
 
       - name: Require release_sha on main
         if: inputs.release_sha != ''

@@ -176,6 +176,7 @@ test('store workflows run after a successful release deploy and nowhere else aut
     assert.match(workflow, /resolve-store-versions\.mjs/);
     assert.match(workflow, /release_sha:/);
     assert.match(workflow, /ref: \$\{\{ inputs\.release_sha \|\| github\.sha \}\}/);
+    assert.match(workflow, /fetch-depth: 0/);
     assert.match(workflow, /\[0-9a-f\]\{40\}/);
     assert.match(workflow, /git merge-base --is-ancestor "\$RELEASE_SHA" origin\/main/);
     assert.doesNotMatch(workflow, /default: '1\.0'/);
