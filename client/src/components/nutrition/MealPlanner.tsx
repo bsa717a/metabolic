@@ -1,3 +1,4 @@
+import type { LoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Utensils } from 'lucide-react';
 import type { Meal } from '../../types';
@@ -30,6 +31,7 @@ export const MealPlanner = forwardRef<
   MealPlannerHandle,
   {
     meals: Meal[];
+    loggedFoodEditor: LoggedFoodEditor;
     selectedDate: string;
     onChange: () => void;
     onLogActual: (mealId: string) => void;
@@ -45,6 +47,7 @@ export const MealPlanner = forwardRef<
 >(function MealPlanner(
   {
     meals,
+    loggedFoodEditor,
     selectedDate,
     onChange,
     onLogActual,
@@ -225,6 +228,7 @@ export const MealPlanner = forwardRef<
                 key={meal.id}
                 ref={(handle) => setEditorRef(meal.id, handle)}
                 meal={meal}
+                loggedFoodEditor={loggedFoodEditor}
                 selectedDate={selectedDate}
                 onChange={onChange}
                 isEditing={mealEditing}

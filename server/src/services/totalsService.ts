@@ -19,19 +19,25 @@ function sumItems(items: { calories: unknown; protein: unknown; carbs: unknown; 
   );
 }
 
-export async function recalculateMealTotals(mealId: string, tx: PrismaExecutor = prisma) {
-  const items = await tx.mealItem.findMany({ where: { mealId } });
-  const planned = sumItems(items.filter((item) => item.type === MealItemType.PLANNED));
+export async function recalculateMealTotals(
+  mealId: string,
+  tx: PrismaExecutor = prisma,
+  { actualOnly = false } = {}
+) {
+  const items = await tx.mealItem.findMany({
+    where: { mealId, type: actualOnly ? MealItemType.ACTUAL : undefined }
+  });
+  const planned = actualOnly ? undefined : sumItems(items.filter((item) => item.type === MealItemType.PLANNED));
   const actualItems = items.filter((item) => item.type === MealItemType.ACTUAL);
   const actual = sumItems(actualItems);
 
   return tx.meal.update({
     where: { id: mealId },
     data: {
-      plannedCalories: planned.calories,
-      plannedProtein: planned.protein,
-      plannedCarbs: planned.carbs,
-      plannedFat: planned.fat,
+      plannedCalories: planned?.calories,
+      plannedProtein: planned?.protein,
+      plannedCarbs: planned?.carbs,
+      plannedFat: planned?.fat,
       actualCalories: actual.calories,
       actualProtein: actual.protein,
       actualCarbs: actual.carbs,

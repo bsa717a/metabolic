@@ -1,3 +1,5 @@
+import type { LoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { LoggedFoodRow } from './LoggedFoodRow';
 import type { Meal, MealItem } from '../../types';
 import { Drawer } from '../ui/Drawer';
 
@@ -9,7 +11,7 @@ function formatTotals(label: string, calories: number, protein: number, carbs: n
   return `${label}: ${Math.round(calories)} kcal · ${Math.round(protein)}g protein · ${Math.round(carbs)}g carbs · ${Math.round(fat)}g fat`;
 }
 
-function ItemList({ title, items }: { title: string; items: MealItem[] }) {
+function ItemList({ title, items, editor }: { title: string; items: MealItem[]; editor?: LoggedFoodEditor }) {
   return (
     <div>
       <p className="text-sm font-semibold text-app-text">{title}</p>
@@ -18,14 +20,20 @@ function ItemList({ title, items }: { title: string; items: MealItem[] }) {
       ) : (
         <ul className="mt-2 divide-y divide-app-muted rounded-2xl border border-app-border">
           {items.map((item) => (
-            <li key={item.id} className="px-3 py-2.5">
-              <p className="text-sm font-medium text-app-text">
-                {item.nameSnapshot}
-                <span className="ml-1 font-normal text-app-text-muted">
-                  ({Number(item.quantity)} {item.unit})
-                </span>
-              </p>
-              <p className="mt-0.5 text-xs text-app-text-muted">{formatItemMacros(item)}</p>
+            <li key={item.id}>
+              {editor ? (
+                <LoggedFoodRow item={item} editor={editor} />
+              ) : (
+                <div className="px-3 py-2.5">
+                  <p className="text-sm font-medium text-app-text">
+                    {item.nameSnapshot}
+                    <span className="ml-1 font-normal text-app-text-muted">
+                      ({Number(item.quantity)} {item.unit})
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-app-text-muted">{formatItemMacros(item)}</p>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -37,10 +45,12 @@ function ItemList({ title, items }: { title: string; items: MealItem[] }) {
 export function MealMacroDetailsDrawer({
   open,
   meal,
+  editor,
   onClose
 }: {
   open: boolean;
   meal?: Meal;
+  editor: LoggedFoodEditor;
   onClose: () => void;
 }) {
   const plannedItems = meal?.items.filter((item) => item.type === 'PLANNED') ?? [];
@@ -72,7 +82,7 @@ export function MealMacroDetailsDrawer({
           </div>
 
           <ItemList title="Planned foods" items={plannedItems} />
-          <ItemList title="Logged foods" items={actualItems} />
+          <ItemList title="Logged foods" items={actualItems} editor={editor} />
         </div>
       )}
     </Drawer>

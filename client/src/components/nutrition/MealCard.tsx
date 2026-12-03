@@ -1,3 +1,5 @@
+import type { LoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { applyLoggedFoodChanges } from '../../utils/loggedFoodAmount';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { ChevronDown } from 'lucide-react';
@@ -137,6 +139,7 @@ export const MealCard = forwardRef<
   MealCardEditorHandle,
   {
     meal: Meal;
+    loggedFoodEditor: LoggedFoodEditor;
     selectedDate: string;
     onChange: () => void | Promise<void>;
     isEditing: boolean;
@@ -158,7 +161,8 @@ export const MealCard = forwardRef<
   }
 >(function MealCard(
   {
-    meal,
+    meal: storedMeal,
+    loggedFoodEditor: editor,
     selectedDate,
     onChange,
     isEditing,
@@ -181,6 +185,7 @@ export const MealCard = forwardRef<
   ref
 ) {
   const future = isFuture(selectedDate);
+  const { meal } = applyLoggedFoodChanges(storedMeal, editor.changes);
   const plannedItems = (meal.items ?? []).filter((item) => item.type === 'PLANNED');
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -340,7 +345,7 @@ export const MealCard = forwardRef<
             </p>
           )}
           <div className="mt-3">
-            <PlannedItemChecklist meal={meal} onChange={onChange} allowLogging={!future} />
+            <PlannedItemChecklist editor={editor} meal={meal} onChange={onChange} allowLogging={!future} />
           </div>
 
           <div className="mt-3 border-t border-app-border pt-3">
@@ -384,7 +389,7 @@ export const MealCard = forwardRef<
       {allowClientNote ? <MealClientNote meal={meal} onChange={onChange} /> : null}
       </Card>
 
-      <MealMacroDetailsDrawer open={macroDetailsOpen} meal={meal} onClose={() => setMacroDetailsOpen(false)} />
+      <MealMacroDetailsDrawer editor={editor} open={macroDetailsOpen} meal={meal} onClose={() => setMacroDetailsOpen(false)} />
       <DeleteMealScopeModal
         open={deleteScopeOpen}
         mealName={meal.name}

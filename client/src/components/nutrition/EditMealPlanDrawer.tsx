@@ -1,3 +1,6 @@
+import type { LoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { applyLoggedFoodChanges } from '../../utils/loggedFoodAmount';
+import { LoggedFoodRow } from './LoggedFoodRow';
 import { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import type { Food, Meal, MealItem } from '../../types';
@@ -59,7 +62,8 @@ function formatMacros(item: Pick<MealItem, 'calories' | 'protein' | 'carbs' | 'f
 
 export function EditMealPlanDrawer({
   open,
-  meal,
+  meal: storedMeal,
+  loggedFoodEditor: editor,
   mode = 'PLANNED',
   onClose,
   onSaved,
@@ -67,11 +71,13 @@ export function EditMealPlanDrawer({
 }: {
   open: boolean;
   meal?: Meal;
+  loggedFoodEditor: LoggedFoodEditor;
   mode?: MealEditMode;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => void | Promise<void>;
   onAskAi: (mealId: string, mode: MealEditMode) => void;
 }) {
+  const meal = storedMeal && applyLoggedFoodChanges(storedMeal, editor.changes).meal;
   const config = MODE_CONFIG[mode];
   const items = meal?.items.filter((item) => item.type === mode) ?? [];
   const hasItems = items.length > 0;
@@ -82,12 +88,12 @@ export function EditMealPlanDrawer({
   const [timeError, setTimeError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!meal) return;
-    setManual(MODE_CONFIG[mode].totals(meal));
-    setPlannedTime(plannedTimeToInputValue(meal.plannedTime));
+    if (!storedMeal) return;
+    setManual(MODE_CONFIG[mode].totals(storedMeal));
+    setPlannedTime(plannedTimeToInputValue(storedMeal.plannedTime));
     setTimeError(null);
     setManualOpen(false);
-  }, [meal, mode]);
+  }, [storedMeal, mode]);
 
   function requirePlannedTime(): boolean {
     if (plannedTime.trim()) return true;
@@ -202,7 +208,11 @@ export function EditMealPlanDrawer({
             <p className="rounded-2xl bg-app-muted p-4 text-sm text-app-text-muted">{config.emptyLabel}</p>
           ) : (
             <ul className="space-y-2">
-              {items.map((item) => (
+              {items.map((item) => mode === 'ACTUAL' ? (
+                <li key={item.id} className={`rounded-2xl ring-1 ${config.panelClass}`}>
+                  <LoggedFoodRow item={item} editor={editor} />
+                </li>
+              ) : (
                 <li key={item.id} className={`flex items-center justify-between gap-2 rounded-2xl p-3 ring-1 ${config.panelClass}`}>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-app-text">{item.nameSnapshot}</p>

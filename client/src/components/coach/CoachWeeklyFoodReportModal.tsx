@@ -1,3 +1,6 @@
+import { useLoggedFoodEditor, type LoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
+import { applyLoggedFoodChanges } from '../../utils/loggedFoodAmount';
+import { LoggedFoodErrorToast, LoggedFoodRow } from '../nutrition/LoggedFoodRow';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
@@ -18,7 +21,6 @@ import {
   dayActualKcal,
   dayKcalTargetStatus,
   dayPlannedKcal,
-  extraActualItemsOf,
   findMeal,
   formatItemLine,
   isPlannedItemLogged,
@@ -43,11 +45,10 @@ import { Button } from '../ui/Button';
 
 const GRID_TEMPLATE = { gridTemplateColumns: 'repeat(7, minmax(120px, 1fr))' } as const;
 
-function ReportMealCell({ mealName, meal, date }: { mealName: string; meal?: Meal; date: string }) {
+function ReportMealCell({ mealName, meal, date, editor }: { mealName: string; meal?: Meal; date: string; editor: LoggedFoodEditor }) {
   const planned = meal ? plannedItemsOf(meal) : [];
   const actuals = meal ? actualItemsOf(meal) : [];
-  const extras = meal ? extraActualItemsOf(meal) : [];
-  const isEmpty = planned.length === 0 && extras.length === 0;
+  const isEmpty = planned.length === 0 && actuals.length === 0;
   const plannedKcal = meal ? Math.round(Number(meal.plannedCalories)) : 0;
   const actualKcal = meal ? Math.round(Number(meal.actualCalories)) : 0;
   const hasPlan = plannedKcal > 0 || !isEmpty;
@@ -85,13 +86,8 @@ function ReportMealCell({ mealName, meal, date }: { mealName: string; meal?: Mea
                 const logged = isPlannedItemLogged(item, actuals);
                 return <PlannedItemLine key={item.id} item={item} logged={logged} />;
               })}
-              {extras.map((item) => (
-                <div
-                  key={item.id}
-                  className="truncate rounded bg-brand-gold/15 px-1 py-0.5 text-[0.7rem] ring-1 ring-brand-gold/20"
-                >
-                  {formatItemLine(item)}
-                </div>
+              {actuals.map((item) => (
+                <LoggedFoodRow key={item.id} item={item} editor={editor} className="rounded bg-brand-gold/15 text-xs ring-1 ring-brand-gold/20" />
               ))}
             </div>
           )}
@@ -196,7 +192,7 @@ export function CoachWeeklyFoodReportModal({
   onClose: () => void;
 }) {
   const [selectedDate, setSelectedDate] = useState(anchorDate);
-  const [days, setDays] = useState<DayMeals[]>([]);
+  const [storedDays, setDays] = useState<DayMeals[]>([]);
   const [previousDays, setPreviousDays] = useState<DayMeals[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -204,6 +200,15 @@ export function CoachWeeklyFoodReportModal({
   const weekStart = startOfWeek(selectedDate);
   const weekDates = useMemo(() => getWeekDates(weekStart), [weekStart]);
   const prevWeekDates = useMemo(() => previousWeekDates(selectedDate), [selectedDate]);
+  const editor = useLoggedFoodEditor(async () => {
+    const results = await fetchCoachMealsForDates(clientId, weekDates);
+    setDays((current) => current === storedDays ? results : current);
+  });
+  const editChanges = editor.changes;
+  const days = useMemo(() => storedDays.map((day) => ({
+    ...day,
+    meals: day.meals.map((meal) => applyLoggedFoodChanges(meal, editChanges).meal)
+  })), [storedDays, editChanges]);
   const rows = useMemo(() => buildGridRows(days), [days]);
 
   const analysis = useMemo(
@@ -251,6 +256,7 @@ export function CoachWeeklyFoodReportModal({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <LoggedFoodErrorToast error={editor.error} />
       <div className="absolute inset-0 bg-slate-950/40" onClick={onClose} aria-hidden />
       <div
         role="dialog"
@@ -478,6 +484,7 @@ export function CoachWeeklyFoodReportModal({
                                   mealName={meal?.name ?? row.label}
                                   meal={meal}
                                   date={date}
+                                  editor={editor}
                                 />
                               );
                             })}

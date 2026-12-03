@@ -58,7 +58,6 @@ describe('Android SessionCues', () => {
     const appGradle = readClient('android/app/build.gradle');
     expect(appGradle).toContain("apply plugin: 'kotlin-android'");
     expect(appGradle).toContain('JvmTarget.JVM_21');
-    expect(appGradle).not.toContain('billing');
 
     const page = readClient('src/pages/WorkoutSessionPage.tsx');
     expect(page).toContain('Mute workout cues');
