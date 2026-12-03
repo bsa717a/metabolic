@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.48.0](https://github.com/bsa717a/metabolic/compare/v0.47.1...v0.48.0) (2026-12-03)
+
+
+### Features
+
+* **meals:** tap a logged food to edit its amount ([#415](https://github.com/bsa717a/metabolic/issues/415)) ([571bb26](https://github.com/bsa717a/metabolic/commit/571bb269c5092844bb29df6731f5709709a75eb8))
+
 ## [0.47.1](https://github.com/bsa717a/metabolic/compare/v0.47.0...v0.47.1) (2026-12-03)
 
 
