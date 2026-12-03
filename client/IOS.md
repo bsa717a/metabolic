@@ -120,7 +120,7 @@ To use a custom splash image, edit `ios/App/App/Assets.xcassets/Splash.imageset/
 
 ## TestFlight from GitHub Actions
 
-Manual archives on a Mac still work. **Actions → iOS TestFlight → Run workflow** (`.github/workflows/ios-testflight.yml`) still uploads on demand. The same workflow also runs after **Deploy** succeeds on a release-please release commit. It does not run on other pushes or on pull requests, and it only uploads to TestFlight. It does not submit for App Review.
+Manual archives on a Mac still work. **Actions → iOS TestFlight → Run workflow** (`.github/workflows/ios-testflight.yml`) still uploads on demand. **Deploy** dispatches the same workflow after it succeeds on a release-please release commit. It does not run on other pushes or on pull requests, and it only uploads to TestFlight. It does not submit for App Review.
 
 Derek adds these secrets himself. The workflow does not create or print them.
 

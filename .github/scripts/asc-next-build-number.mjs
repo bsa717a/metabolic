@@ -86,7 +86,7 @@ async function paginateAsc(url, token, fetchImpl) {
   return pages;
 }
 
-async function listBuildVersions({ appId, token, fetchImpl = fetch }) {
+export async function listBuildVersions({ appId, token, fetchImpl = fetch }) {
   const versions = [];
   const url =
     `https://api.appstoreconnect.apple.com/v1/builds` +

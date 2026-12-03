@@ -153,7 +153,7 @@ npx cap open ios         # Opens Xcode
 
 ### TestFlight from GitHub Actions
 
-Actions → **iOS TestFlight** → **Run workflow**, or it starts on its own after Deploy succeeds on a release-please release commit. It does not run on other pushes or on pull requests, it does not create secrets, and it does not submit for App Review. Android Play follows the same rule and uploads only to the internal track.
+Actions → **iOS TestFlight** → **Run workflow**, or Deploy dispatches it after a release-please release commit deploys. It does not run on other pushes or on pull requests, it does not create secrets, and it does not submit for App Review. Android Play follows the same rule and uploads only to the internal track.
 
 Derek adds these repository secrets separately (Team `8FG8V9P49A`, Cliffs Mama, LLC):
 

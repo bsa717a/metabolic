@@ -149,18 +149,36 @@ test('release PR number comes from the action, then the REST list, never a negat
 });
 
 test('store workflows run after a successful release deploy and nowhere else automatically', () => {
+  const deploy = readFileSync(new URL('../workflows/deploy.yml', import.meta.url), 'utf8');
+  assert.match(deploy, /gh workflow run ios-testflight\.yml/);
+  assert.match(deploy, /gh workflow run android-play\.yml/);
+  assert.match(deploy, /--ref main -f "release_sha=\$\{\{ github\.sha \}\}"/);
+  assert.doesNotMatch(deploy, /--ref "\$\{\{ github\.sha \}\}"/);
+  assert.match(deploy, /git log -1 --format=%B "\$GITHUB_SHA"/);
+  assert.match(deploy, /actions: write/);
+  assert.match(deploy, /chore\(main\): release /);
+  assert.match(deploy, /release-please--branches--main/);
+  const storeJob = deploy.slice(deploy.indexOf('\n  store:'));
+  const storeIf = storeJob.slice(0, storeJob.indexOf('\n    steps:'));
+  assert.match(storeIf, /if: success\(\)/);
+  assert.doesNotMatch(storeIf, /head_commit/);
+  assert.doesNotMatch(deploy, /github\.event\.head_commit/);
+  assert.match(deploy, /exit 0/);
+  assert.doesNotMatch(deploy, /workflow_run:/);
+
   for (const file of ['ios-testflight.yml', 'android-play.yml']) {
     const workflow = readFileSync(new URL(`../workflows/${file}`, import.meta.url), 'utf8');
     const header = workflow.split(/^jobs:/m)[0];
-    assert.match(header, /workflow_run:/);
-    assert.match(header, /workflows: \["Deploy"\]/);
-    assert.match(header, /types: \[completed\]/);
+    assert.match(header, /workflow_dispatch:/);
+    assert.doesNotMatch(workflow, /workflow_run:/);
     assert.doesNotMatch(header, /\n {2}(push|pull_request):/);
-    assert.match(workflow, /chore\(main\): release /);
-    assert.match(workflow, /release-please--branches--main/);
-    assert.match(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
     assert.match(workflow, /cancel-in-progress: false/);
     assert.match(workflow, /resolve-store-versions\.mjs/);
+    assert.match(workflow, /release_sha:/);
+    assert.match(workflow, /ref: \$\{\{ inputs\.release_sha \|\| github\.sha \}\}/);
+    assert.match(workflow, /fetch-depth: 0/);
+    assert.match(workflow, /\[0-9a-f\]\{40\}/);
+    assert.match(workflow, /git merge-base --is-ancestor "\$RELEASE_SHA" origin\/main/);
     assert.doesNotMatch(workflow, /default: '1\.0'/);
   }
 

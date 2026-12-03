@@ -23,7 +23,7 @@ test('TestFlight workflow pins Xcode 27.0 and does not run on push', () => {
   const workflow = readFileSync(new URL('../workflows/ios-testflight.yml', import.meta.url), 'utf8');
   const header = workflow.split(/^jobs:/m)[0];
   assert.match(header, /^on:\n {2}workflow_dispatch:/m);
-  assert.match(header, /\n {2}workflow_run:/);
+  assert.doesNotMatch(workflow, /workflow_run:/);
   assert.doesNotMatch(header, /\n {2}(push|pull_request):/);
   assert.match(workflow, /runs-on: xcode-27/);
   assert.match(workflow, /Xcode_27\.app/);
