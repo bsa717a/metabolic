@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.48.1](https://github.com/bsa717a/metabolic/compare/v0.48.0...v0.48.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ci:** use valid App Store Connect preReleaseVersions query ([#417](https://github.com/bsa717a/metabolic/issues/417)) ([7a2afff](https://github.com/bsa717a/metabolic/commit/7a2afff47949783ef9c8e4c09f40a1034c9336de))
+
 ## [0.48.0](https://github.com/bsa717a/metabolic/compare/v0.47.1...v0.48.0) (2026-12-03)
 
 
