@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { listAppStoreVersionRecords, nextBuildNumber, signAppStoreConnectJwt } from './asc-next-build-number.mjs';
+import {
+  listAppStoreVersionRecords,
+  listPreReleaseVersions,
+  nextBuildNumber,
+  signAppStoreConnectJwt,
+} from './asc-next-build-number.mjs';
 
 test('explicit build number must clear both the floor and the highest upload', () => {
   assert.equal(nextBuildNumber([], { explicit: '10' }), 10);
@@ -56,6 +61,46 @@ test('app store version records keep the version string and review state', async
     { version: '1.0.1', state: 'READY_FOR_SALE' },
     { version: '1.0.2', state: 'PREPARE_FOR_SUBMISSION' },
   ]);
+});
+
+test('prerelease versions use the top-level endpoint with app and iOS filters', async () => {
+  const fetchImpl = async (url) => {
+    assert.equal(
+      url,
+      'https://api.appstoreconnect.apple.com/v1/preReleaseVersions' +
+        '?filter[app]=6810053439&filter[platform]=IOS&fields[preReleaseVersions]=version&limit=200'
+    );
+    return Response.json({ data: [{ attributes: { version: '1.0.2' } }] });
+  };
+  const versions = await listPreReleaseVersions({ appId: '6810053439', token: 't', fetchImpl });
+  assert.deepEqual(versions, ['1.0.2']);
+});
+
+test('App Store Connect 400 errors include bounded diagnostics and redact the token', async () => {
+  const token = 'mock-secret-token';
+  const fetchImpl = async () =>
+    Response.json({
+      errors: [
+        {
+          title: 'Invalid parameter',
+          detail: `Unsupported filter. Authorization: Bearer ${token}`,
+          source: { parameter: 'filter[platform]' },
+        },
+        { detail: 'x'.repeat(500) },
+      ],
+    }, { status: 400 });
+
+  await assert.rejects(
+    listPreReleaseVersions({ appId: '6810053439', token, fetchImpl }),
+    (error) => {
+      assert.match(error.message, /App Store Connect request failed \(400\) for \/v1\/preReleaseVersions \|/);
+      assert.match(error.message, /Invalid parameter \| Unsupported filter\..*\| filter\[platform\]/);
+      assert.ok(!error.message.includes(token));
+      assert.ok(!error.message.includes('?'));
+      assert.equal(error.message.length, 500);
+      return true;
+    }
+  );
 });
 
 test('App Store Connect JWT is three segments and does not embed the PEM', () => {

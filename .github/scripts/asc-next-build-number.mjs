@@ -77,7 +77,18 @@ async function paginateAsc(url, token, fetchImpl) {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) {
-      throw new Error(`App Store Connect request failed (${response.status})`);
+      const body = await response.json().catch(() => null);
+      const details = Array.isArray(body?.errors)
+        ? body.errors.flatMap((error) =>
+            [error?.title, error?.detail, error?.source?.parameter]
+              .filter((value) => typeof value === 'string' && value)
+          )
+        : [];
+      const message = [
+        `App Store Connect request failed (${response.status}) for ${new URL(url).pathname}`,
+        ...details,
+      ].join(' | ');
+      throw new Error((token ? message.replaceAll(token, '[redacted]') : message).slice(0, 500));
     }
     const body = await response.json();
     pages.push(body);
@@ -122,8 +133,8 @@ export async function listAppStoreVersionRecords({ appId, token, fetchImpl = fet
 export async function listPreReleaseVersions({ appId, token, fetchImpl = fetch }) {
   const versions = [];
   const url =
-    `https://api.appstoreconnect.apple.com/v1/apps/${encodeURIComponent(appId)}/preReleaseVersions` +
-    `?filter[platform]=IOS&fields[preReleaseVersions]=version&limit=200`;
+    `https://api.appstoreconnect.apple.com/v1/preReleaseVersions` +
+    `?filter[app]=${encodeURIComponent(appId)}&filter[platform]=IOS&fields[preReleaseVersions]=version&limit=200`;
   const pages = await paginateAsc(url, token, fetchImpl);
   for (const body of pages) {
     for (const item of body.data ?? []) {
