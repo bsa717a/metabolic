@@ -1,10 +1,9 @@
 # Upload Master Metabolic to TestFlight. Never submits to App Review.
 #
-# Runs when someone dispatches it, and when Deploy succeeds on a
-# release-please release commit (merge subject contains
-# "release-please--branches--main", or the message contains
-# "chore(main): release "). It does not run on other pushes or on pull
-# requests. It does not create GitHub secrets and it does not change the
+# Runs when someone dispatches it. Deploy dispatches this workflow on a
+# release-please release commit after that deploy succeeds. It does not
+# run on other pushes or on pull requests. It does not create GitHub
+# secrets and it does not change the
 # committed CURRENT_PROJECT_VERSION / MARKETING_VERSION. Those are set
 # on the runner.
 #
@@ -45,30 +44,18 @@ on:
         description: 'MARKETING_VERSION override. Empty = one patch above the latest approved App Store version (or the higher open train).'
         required: false
         type: string
-  workflow_run:
-    # After Deploy succeeds on the release commit. The job if below ignores
-    # every other Deploy, including ordinary pushes to main.
-    workflows: ["Deploy"]
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  # Shared by workflow_dispatch and workflow_run so two uploads cannot
-  # pick the same build number. The next run waits; it does not cancel
-  # an upload that is already in progress.
+  # Queued so two uploads cannot pick the same build number. The next
+  # run waits; it does not cancel an upload that is already in progress.
   group: ios-testflight
   cancel-in-progress: false
 
 jobs:
   testflight:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       (contains(github.event.workflow_run.head_commit.message, 'chore(main): release ') ||
-        contains(github.event.workflow_run.head_commit.message, 'release-please--branches--main')))
     runs-on: xcode-27
     timeout-minutes: 40
     defaults:
@@ -86,9 +73,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Manual dispatch builds the ref you picked. A release deploy
-          # builds the commit Deploy just shipped.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The ref selected for this dispatch. Deploy passes the commit it
+          # just shipped. A hand run uses the ref chosen in the Actions UI.
+          ref: ${{ github.sha }}
 
       - name: Select Xcode 27.0 (27A266a)
         run: |

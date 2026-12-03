@@ -1,5 +1,12 @@
 name: Deploy
 
+# Release-please merges with GITHUB_TOKEN. GitHub will not start a
+# workflow that listens for this workflow's completion from that token,
+# which is why release 0.47.1 (Deploy 47169696489 on 2659fdd2) never
+# started TestFlight or Play. The store job below dispatches those
+# workflows on the deployed commit. workflow_dispatch accepts this token.
+# It uploads to TestFlight and the Play internal track only.
+
 on:
   push:
     branches: [main]
@@ -84,3 +91,26 @@ jobs:
             --project "$PROJECT_ID" \
             --format='value(status.url)')"
           curl -fsS "${API_URL}/health"
+
+  # Runs only after deploy succeeds, and only for a release-please release
+  # commit (merge subject contains release-please--branches--main, or the
+  # message contains "chore(main): release "). Other main pushes deploy
+  # the web app and do not build the stores.
+  store:
+    needs: deploy
+    if: >-
+      success() &&
+      (contains(github.event.head_commit.message, 'chore(main): release ') ||
+       contains(github.event.head_commit.message, 'release-please--branches--main'))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch TestFlight and Play internal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run ios-testflight.yml --repo "${{ github.repository }}" --ref "${{ github.sha }}"
+          gh workflow run android-play.yml --repo "${{ github.repository }}" --ref "${{ github.sha }}"

@@ -149,18 +149,25 @@ test('release PR number comes from the action, then the REST list, never a negat
 });
 
 test('store workflows run after a successful release deploy and nowhere else automatically', () => {
+  const deploy = readFileSync(new URL('../workflows/deploy.yml', import.meta.url), 'utf8');
+  assert.match(deploy, /gh workflow run ios-testflight\.yml/);
+  assert.match(deploy, /gh workflow run android-play\.yml/);
+  assert.match(deploy, /--ref "\$\{\{ github\.sha \}\}"/);
+  assert.match(deploy, /actions: write/);
+  assert.match(deploy, /chore\(main\): release /);
+  assert.match(deploy, /release-please--branches--main/);
+  assert.match(deploy, /success\(\)/);
+  assert.doesNotMatch(deploy, /workflow_run:/);
+
   for (const file of ['ios-testflight.yml', 'android-play.yml']) {
     const workflow = readFileSync(new URL(`../workflows/${file}`, import.meta.url), 'utf8');
     const header = workflow.split(/^jobs:/m)[0];
-    assert.match(header, /workflow_run:/);
-    assert.match(header, /workflows: \["Deploy"\]/);
-    assert.match(header, /types: \[completed\]/);
+    assert.match(header, /workflow_dispatch:/);
+    assert.doesNotMatch(workflow, /workflow_run:/);
     assert.doesNotMatch(header, /\n {2}(push|pull_request):/);
-    assert.match(workflow, /chore\(main\): release /);
-    assert.match(workflow, /release-please--branches--main/);
-    assert.match(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
     assert.match(workflow, /cancel-in-progress: false/);
     assert.match(workflow, /resolve-store-versions\.mjs/);
+    assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
     assert.doesNotMatch(workflow, /default: '1\.0'/);
   }
 
