@@ -20,7 +20,8 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { useDashboardLayout } from '../utils/dashboardLayoutPreference';
 import { CoachHomeDashboard } from '../components/dashboard/coachHome/CoachHomeDashboard';
 import { ClassicDashboardHint } from '../components/dashboard/ClassicDashboardHint';
-import { SourcesBesideTargets } from '../components/nutrition/SourcesLink';
+import { SourcesLink } from '../components/nutrition/SourcesLink';
+import { withPendingActuals, type ActualMacros } from '../utils/justLogOptimistic';
 import {
   FirstDayChecklist,
   isFirstDayChecklistDismissedLocally,
@@ -86,7 +87,7 @@ function RemainingMacrosDisplay({
     <div data-tour="macros-remaining">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-app-text">Today&apos;s targets</p>
-        <SourcesBesideTargets />
+        <SourcesLink />
       </div>
       <div className="grid grid-cols-4 gap-3">
         <MacroDonut label="Kcal" actual={calories.actual} target={calories.target} color="#eab308" />
@@ -127,6 +128,7 @@ export function DashboardPage({
   const { startTour, hasAutoStarted, isActive } = useTutorial();
   useWakeLock(true);
   const [data, setData] = useState<Dashboard | null>(null);
+  const [pendingActuals, setPendingActuals] = useState<ActualMacros>({ calories: 0, protein: 0, carbs: 0, fat: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [checklistDismissed, setChecklistDismissed] = useState(
@@ -147,12 +149,14 @@ export function DashboardPage({
       const dashboard = await fetchDashboard();
 
       setData(dashboard);
+      return true;
     } catch (err) {
       if (options?.throwOnError) throw err;
       if (!options?.silent) {
         setData(null);
         setError(err instanceof Error ? err.message : 'Unable to load dashboard');
       }
+      return false;
     } finally {
       if (!options?.silent) setLoading(false);
     }
@@ -286,6 +290,8 @@ export function DashboardPage({
     );
   }
 
+  const displayLog = data.dailyLog ? withPendingActuals(data.dailyLog, pendingActuals) : null;
+
   return (
     <div className="space-y-8">
       {showChecklist && (
@@ -298,20 +304,20 @@ export function DashboardPage({
         </div>
         <RemainingMacrosDisplay
           calories={{
-            actual: Number(data.dailyLog?.caloriesActual ?? 0),
-            target: Number(data.dailyLog?.calorieTarget ?? 0)
+            actual: Number(displayLog?.caloriesActual ?? 0),
+            target: Number(displayLog?.calorieTarget ?? 0)
           }}
           protein={{
-            actual: Number(data.dailyLog?.proteinActual ?? 0),
-            target: Number(data.dailyLog?.proteinTarget ?? 0)
+            actual: Number(displayLog?.proteinActual ?? 0),
+            target: Number(displayLog?.proteinTarget ?? 0)
           }}
           carbs={{
-            actual: Number(data.dailyLog?.carbsActual ?? 0),
-            target: Number(data.dailyLog?.carbTarget ?? 0)
+            actual: Number(displayLog?.carbsActual ?? 0),
+            target: Number(displayLog?.carbTarget ?? 0)
           }}
           fat={{
-            actual: Number(data.dailyLog?.fatActual ?? 0),
-            target: Number(data.dailyLog?.fatTarget ?? 0)
+            actual: Number(displayLog?.fatActual ?? 0),
+            target: Number(displayLog?.fatTarget ?? 0)
           }}
         />
         <PlanStatusCard user={user} meals={data.allMeals ?? data.meals} />
@@ -325,9 +331,12 @@ export function DashboardPage({
             meals={data.meals}
             allMeals={data.allMeals}
             onChange={() => loadDashboard({ silent: true })}
+            onPendingActualsChange={setPendingActuals}
             showPlanToggle
             enableMealFoodLookup
-            onFoodAdded={() => loadDashboard({ silent: true, throwOnError: true })}
+            onFoodAdded={async () => {
+              await loadDashboard({ silent: true, throwOnError: true });
+            }}
             planExpanded={planExpanded}
             onPlanExpandedChange={(next) => void changePlanExpanded(next)}
             planSaveError={planSaveError}
@@ -337,14 +346,18 @@ export function DashboardPage({
           <TodayExercise
             exercises={data.exercises}
             routineStatus={data.exerciseRoutineStatus}
-            onChange={() => loadDashboard({ silent: true })}
+            onChange={() => {
+              void loadDashboard({ silent: true });
+            }}
           />
         </div>
         <div className="lg:col-span-2" data-tour="macro-progress">
           <HomeWeightCard
             program={data.program}
             timeZone={user?.timezone}
-            onRecorded={() => loadDashboard({ silent: true })}
+            onRecorded={() => {
+              void loadDashboard({ silent: true });
+            }}
           />
         </div>
       </section>

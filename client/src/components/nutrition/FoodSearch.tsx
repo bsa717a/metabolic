@@ -17,18 +17,21 @@ function FoodResultButton({
   label,
   macros,
   hint,
+  disabled = false,
   onClick
 }: {
   label: string;
   macros: string;
   hint?: string;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <li>
       <button
         type="button"
-        className="w-full px-4 py-2 text-left text-sm text-app-text hover:bg-app-muted"
+        className="w-full px-4 py-2 text-left text-sm text-app-text hover:bg-app-muted disabled:cursor-not-allowed disabled:opacity-60"
+        disabled={disabled}
         onClick={onClick}
       >
         <span className="font-medium">{label}</span>
@@ -46,7 +49,8 @@ export function FoodSearch({
   recentFoods = [],
   recentLoading = false,
   onSelectRecent,
-  autoFocus = false
+  autoFocus = false,
+  disabled = false
 }: {
   onSelect: (food: Food) => void;
   dropUp?: boolean;
@@ -57,6 +61,8 @@ export function FoodSearch({
   onSelectRecent?: (food: RecentlyEatenFood) => void;
   /** Open the empty-query dropdown on mount. Just log today passes this. */
   autoFocus?: boolean;
+  /** Ignore taps while a Just log today save is in flight. */
+  disabled?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(autoFocus);
@@ -81,12 +87,14 @@ export function FoodSearch({
   const showRecent = Boolean(onSelectRecent) && focused && query.trim().length < 2;
 
   function selectRecent(food: RecentlyEatenFood) {
+    if (disabled) return;
     onSelectRecent?.(food);
     setQuery('');
     resetAi();
   }
 
   async function selectFood(food: Food) {
+    if (disabled) return;
     setAcceptError(null);
     onSelect(food);
     setQuery('');
@@ -94,6 +102,7 @@ export function FoodSearch({
   }
 
   async function selectPending(item: PendingFoodLookup) {
+    if (disabled) return;
     try {
       const food = await acceptLookup(item.lookupId);
       await selectFood(food);
@@ -103,6 +112,7 @@ export function FoodSearch({
   }
 
   async function selectAiOption(option: FoodLookupOption) {
+    if (disabled) return;
     try {
       const food = await acceptLookup(option.lookupId);
       await selectFood(food);
@@ -152,6 +162,7 @@ export function FoodSearch({
           {!recentLoading &&
             recentFoods.map((food) => (
               <FoodResultButton
+                disabled={disabled}
                 key={food.id}
                 label={food.name}
                 macros={formatLoggedPortion(Number(food.quantity), food.unit, Number(food.calories))}
@@ -174,6 +185,7 @@ export function FoodSearch({
               <SectionLabel>Foods</SectionLabel>
               {local.map((food) => (
                 <FoodResultButton
+                disabled={disabled}
                   key={food.id}
                   label={food.name}
                   macros={`${Math.round(Number(food.calories))} kcal`}
@@ -188,6 +200,7 @@ export function FoodSearch({
               <SectionLabel>AI review queue</SectionLabel>
               {queue.map((food) => (
                 <FoodResultButton
+                disabled={disabled}
                   key={food.id}
                   label={food.name}
                   macros={`${Math.round(Number(food.calories))} kcal`}
@@ -203,6 +216,7 @@ export function FoodSearch({
               <SectionLabel>Your AI lookups</SectionLabel>
               {pending.map((item) => (
                 <FoodResultButton
+                disabled={disabled}
                   key={item.lookupId}
                   label={item.name}
                   macros={formatFoodMacros(item)}
@@ -244,6 +258,7 @@ export function FoodSearch({
           {!aiLoading &&
             aiOptions.map((option) => (
               <FoodResultButton
+                disabled={disabled}
                 key={option.lookupId}
                 label={option.name}
                 macros={formatFoodMacros(option)}

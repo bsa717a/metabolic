@@ -335,9 +335,12 @@ export async function nutritionRoutes(app: FastifyInstance) {
     }
   });
   app.post('/api/meals/:id/items', { preHandler: requireAuth }, async (request) => {
+    const started = Date.now();
     const mealId = (request.params as { id: string }).id;
     const ownerId = await mealOwnerForActor(request.appUser!, mealId);
-    return addMealItem(ownerId, mealId, request.body as Record<string, unknown>);
+    const item = await addMealItem(ownerId, mealId, request.body as Record<string, unknown>, { deferActivity: true });
+    request.log.info({ mealId, ms: Date.now() - started }, 'add meal item');
+    return item;
   });
   app.patch('/api/meal-items/:id', { preHandler: requireAuth }, async (request) => {
     const itemId = (request.params as { id: string }).id;
