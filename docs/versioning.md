@@ -11,8 +11,11 @@ versions, the changelog, Git tags, and GitHub Releases automatically from
 - **Manifest:** [`.release-please-manifest.json`](../.release-please-manifest.json) — tracks
   the current version (`0.1.0`).
 - **Workflow:** [`.github/workflows/release-please.yml`](../.github/workflows/release-please.yml)
-  — runs on every push to `main`, then **auto-merges** the open release PR and publishes
-  the tag / GitHub Release (and kicks Deploy when no PAT is configured).
+  — runs on every push to `main`, then **auto-merges** the release PR it just
+  opened (or the one already open) and publishes the tag / GitHub Release
+  (and kicks Deploy when no PAT is configured). The PR number comes from the
+  release-please output. A label search is not used, because that index lags
+  the PR this job just created.
 
 ## One-time GitHub settings (repository owner must verify)
 
@@ -49,7 +52,9 @@ naturally re-triggers Deploy. Without the secret, the workflow still auto-merges
    `chore(main): release metabolic 0.2.0`.
 3. As more `feat:` / `fix:` PRs land, changes **accumulate** in that release PR and its
    proposed version and changelog update automatically.
-4. On the next `release-please` run, that PR is **approved and merged automatically**.
+4. In that same run — or on a later push if the PR body did not change — the PR is
+   **approved and merged automatically**. `--auto` waits for required checks when
+   the repository allows auto-merge; otherwise the workflow merges immediately.
    Release Please then:
    - bumps the `version` in the root `package.json`,
    - finalizes the `CHANGELOG.md` entry,
@@ -57,6 +62,14 @@ naturally re-triggers Deploy. Without the secret, the workflow still auto-merges
    - publishes the corresponding **GitHub Release**.
 
 Nothing is published to npm. You do not need to open or merge the release PR by hand.
+
+When that release commit's **Deploy** workflow succeeds, **iOS TestFlight** and
+**Android Play** run on that commit. They upload to TestFlight and the Play
+internal track only. They do not submit for App Review and they do not promote
+a Play track. Other pushes to `main` deploy the web app and do not build the
+stores. Store marketing versions are `1.0.x` (one patch above the latest
+approved App Store version, or the higher version already uploaded). They are
+not the release-please version.
 
 ### How commits map to versions (starting from 0.1.0)
 

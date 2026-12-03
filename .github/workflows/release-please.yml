@@ -25,35 +25,75 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      # Auto-approve + merge the open release PR so version bumps publish without a
-      # manual click. Merge with GITHUB_TOKEN does not re-trigger push workflows, so
-      # we explicitly dispatch release-please (to cut the tag/release) and Deploy.
+      # The helper script lives in the repo. release-please itself talks to
+      # the API and does not check out a working tree.
+      - name: Checkout
+        if: ${{ steps.release.outputs.release_created != 'true' }}
+        uses: actions/checkout@v4
+
+      # Auto-approve + merge the release PR this run opened or updated.
+      # release-please leaves `pr` empty when the open PR's body did not
+      # change. Label search is not used: that index lags the PR this job
+      # just created, which is why #412 stayed open. The fallback reads the
+      # pulls API, which is current as soon as the PR exists.
+      # Merge with GITHUB_TOKEN does not re-trigger push workflows, so after
+      # an immediate token merge we dispatch release-please (tag/release) and
+      # Deploy. A PAT merge does re-trigger them.
       - name: Auto-merge release PR
         if: ${{ steps.release.outputs.release_created != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_PAT: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          RELEASE_PR: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).number || '' }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          pr="$(gh pr list --repo "${{ github.repository }}" --label 'autorelease: pending' --state open --json number --jq '.[0].number // empty')"
+          if [ -z "${RELEASE_PR:-}" ]; then
+            gh api "repos/${REPO}/pulls?state=open&per_page=100" > "${RUNNER_TEMP}/open-pulls.json"
+            export OPEN_PULLS_PATH="${RUNNER_TEMP}/open-pulls.json"
+          fi
+          pr="$(node .github/scripts/release-pr.mjs)"
           if [ -z "$pr" ]; then
             echo "No open release PR to auto-merge."
             exit 0
           fi
 
           echo "Auto-merging release PR #$pr"
-          gh pr review "$pr" --repo "${{ github.repository }}" --approve \
+          gh pr review "$pr" --repo "$REPO" --approve \
             --body "Automated approval — release-please version bump + changelog only." || true
 
+          # Review with the Actions token (it can approve a PAT-authored PR).
+          # Merge with the PAT when we have one, so the push runs Deploy.
+          MERGE_TOKEN="${GH_TOKEN}"
           if [ -n "${RELEASE_PAT:-}" ]; then
-            # PAT merge attributes the push to a user identity so follow-up
-            # push workflows (release tag + Deploy) run normally.
-            GH_TOKEN="$RELEASE_PAT" gh pr merge "$pr" --repo "${{ github.repository }}" --merge
+            MERGE_TOKEN="$RELEASE_PAT"
+          fi
+
+          # --auto waits for required checks when the repo allows auto-merge.
+          # If that setting is off, merge now. The PR this run just opened is
+          # already mergeable when checks are not required.
+          if GH_TOKEN="$MERGE_TOKEN" gh pr merge "$pr" --repo "$REPO" --merge --auto; then
+            echo "Auto-merge requested for #$pr."
+          else
+            echo "Auto-merge was not accepted; merging #$pr now."
+            GH_TOKEN="$MERGE_TOKEN" gh pr merge "$pr" --repo "$REPO" --merge
+          fi
+
+          state="$(GH_TOKEN="$MERGE_TOKEN" gh pr view "$pr" --repo "$REPO" --json state --jq .state)"
+          if [ "$state" != "MERGED" ]; then
+            if [ -n "${RELEASE_PAT:-}" ]; then
+              echo "Merge of #$pr is queued until checks pass. The PAT push will run release-please and Deploy."
+            else
+              echo "::warning::#$pr is queued for auto-merge with GITHUB_TOKEN. That later merge will not start Deploy. Add RELEASE_PLEASE_TOKEN so the merge push runs release-please and Deploy."
+            fi
+            exit 0
+          fi
+
+          if [ -n "${RELEASE_PAT:-}" ]; then
             echo "Merged with RELEASE_PLEASE_TOKEN; push workflows will continue."
             exit 0
           fi
 
-          gh pr merge "$pr" --repo "${{ github.repository }}" --merge
           echo "Merged with GITHUB_TOKEN; dispatching follow-up workflows."
-          gh workflow run release-please.yml --repo "${{ github.repository }}" --ref main
-          gh workflow run deploy.yml --repo "${{ github.repository }}" --ref main
+          gh workflow run release-please.yml --repo "$REPO" --ref main
+          gh workflow run deploy.yml --repo "$REPO" --ref main

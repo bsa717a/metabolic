@@ -120,7 +120,7 @@ To use a custom splash image, edit `ios/App/App/Assets.xcassets/Splash.imageset/
 
 ## TestFlight from GitHub Actions
 
-Manual archives on a Mac still work. To upload without that Mac, run **Actions → iOS TestFlight → Run workflow** (`.github/workflows/ios-testflight.yml`). Nothing runs until someone dispatches it.
+Manual archives on a Mac still work. **Actions → iOS TestFlight → Run workflow** (`.github/workflows/ios-testflight.yml`) still uploads on demand. The same workflow also runs after **Deploy** succeeds on a release-please release commit. It does not run on other pushes or on pull requests, and it only uploads to TestFlight. It does not submit for App Review.
 
 Derek adds these secrets himself. The workflow does not create or print them.
 
@@ -131,7 +131,7 @@ Derek adds these secrets himself. The workflow does not create or print them.
 | `ASC_KEY_P8_BASE64` | Base64 of the AuthKey `.p8`, not the PEM pasted into the workflow. `base64 -i AuthKey_2H9BZ26296.p8` |
 | `GOOGLE_SERVICE_INFO_PLIST_BASE64` | Base64 of `client/ios/App/App/GoogleService-Info.plist` from the Mac, not the raw XML. `base64 -i client/ios/App/App/GoogleService-Info.plist` |
 
-Team ID is `8FG8V9P49A`. Signing is automatic. An empty build-number input queries App Store Connect and uses the next integer, at least 10. `MARKETING_VERSION` stays `1.0` unless the input changes it. The committed project still says build 9; the workflow sets the next build on the runner only.
+Team ID is `8FG8V9P49A`. Signing is automatic, and the archive identity is **Apple Distribution** so a blank runner does not mint a new Apple Development certificate. Optional secrets `IOS_DISTRIBUTION_P12_BASE64` and `IOS_DISTRIBUTION_P12_PASSWORD` import one existing distribution certificate and reuse it. An empty build-number input queries App Store Connect and uses the next integer above the latest upload (never at or below 19). An empty marketing-version input is one patch above the latest approved App Store version, or the higher version already uploaded if that train is still open. It is not the web release-please version. The committed project still says build 9; the workflow sets the next build on the runner only.
 
 The runner is `xcode-27` (public preview, arm64). It selects **Xcode 27.0 (27A266a)** at `/Applications/Xcode_27.app`, which is the build that archived 1.0 (9) (`DTXcode` 2700). The `macos-26` image does not include that Xcode. `LastUpgradeCheck` in the project is still `0920`; the workflow does not upgrade the project file. Expect about 20 minutes, plus preview-image queue time. `npm run cap:sync:ios` regenerates `capacitor.config.json`, `config.xml`, and `capacitor-cordova-ios-plugins`, and copies `client/native/SceneDelegate.swift` (the #356 zoom lock) over the committed SceneDelegate.
 
