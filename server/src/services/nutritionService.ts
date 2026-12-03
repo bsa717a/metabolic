@@ -248,20 +248,9 @@ export async function updateLoggedMealItemAmount(userId: string, itemId: string,
           throw Object.assign(new Error('This amount exceeds the supported nutrition range.'), { statusCode: 422 });
         }
 
-        // Preserve the checklist link for older logs that matched the plan by amount.
-        const planned = existing.linkedPlannedItemId ? null : await tx.mealItem.findFirst({
-          where: {
-            mealId: existing.mealId,
-            type: MealItemType.PLANNED,
-            nameSnapshot: existing.nameSnapshot,
-            foodId: existing.foodId,
-            quantity: existing.quantity,
-            derivedActualItems: { none: {} }
-          }
-        });
         const updated = await tx.mealItem.update({
           where: { id: itemId },
-          data: { quantity, calories, protein, carbs, fat, linkedPlannedItemId: planned?.id }
+          data: { quantity, calories, protein, carbs, fat }
         });
         await recalculateMealTotals(existing.mealId, tx, { actualOnly: true });
         await recalculateDailyLogTotals(meal.dailyLogId, tx);

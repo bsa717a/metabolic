@@ -6,7 +6,8 @@ import {
   type MealItem
 } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
-import { startOfUtcDay } from '../utils/dates.js';
+import { startOfUtcDay, toDateKey } from '../utils/dates.js';
+import { ensureDailyFoodLog } from '../services/gamificationService.js';
 import { recordFoodLogDay } from './progressionEngine.js';
 
 type MealWithItems = Meal & {
@@ -82,11 +83,7 @@ export async function syncGamificationMealLogForMeal(userId: string, mealId: str
   const status = gamificationStatusForMeal(meal);
   if (!status) return;
 
-  const foodLog = await prisma.dailyFoodLog.upsert({
-    where: { dailyLogId: meal.dailyLogId },
-    create: { userId, dailyLogId: meal.dailyLogId, date: meal.dailyLog.date },
-    update: {}
-  });
+  const foodLog = await ensureDailyFoodLog(userId, toDateKey(meal.dailyLog.date));
 
   await prisma.gamificationMealLog.upsert({
     where: { mealId },

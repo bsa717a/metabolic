@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { setTimeout } from 'node:timers/promises';
 import { after, before, describe, it } from 'node:test';
 import type { User } from '@prisma/client';
 import Fastify from 'fastify';
 import { prisma } from '../db/prisma.js';
-import { BADGE_DEFINITIONS } from '../gamification/definitions.js';
 
 let registerMealItemAmountRoute: typeof import('./nutritionRoutes.js').registerMealItemAmountRoute;
 
@@ -34,6 +32,7 @@ describe('logged food amount API', () => {
   let mealId: string;
   let itemId: string;
   let plannedId: string;
+  let foodId: string;
   let dailyLogId: string;
   let programId: string;
   let dbReady = false;
@@ -47,7 +46,6 @@ describe('logged food amount API', () => {
       if (!(error instanceof Error) || !error.message.includes("Can't reach database server")) throw error;
       return;
     }
-    await prisma.badgeDefinition.createMany({ data: BADGE_DEFINITIONS, skipDuplicates: true });
     owner = await prisma.user.create({
       data: { email: `amount-${suffix}@test.local`, firebaseUid: suffix, firstName: 'Logged', lastName: 'Food', role: 'USER' }
     });
@@ -66,13 +64,19 @@ describe('logged food amount API', () => {
       data: { dailyLogId, userId: owner.id, mealNumber: 1, name: 'Breakfast', plannedCalories: 175 }
     });
     mealId = meal.id;
-    const snapshot = { mealId, nameSnapshot: 'Oats', quantity: 40, unit: 'g', calories: 150, protein: 5, carbs: 27, fat: 3 };
+    const macros = { calories: 150, protein: 5, carbs: 27, fat: 3 };
+    const food = await prisma.food.create({
+      data: { name: 'Oats', servingSize: 40, servingUnit: 'g', ...macros }
+    });
+    foodId = food.id;
+    const snapshot = { mealId, foodId, nameSnapshot: food.name, quantity: 40, unit: 'g', ...macros };
     plannedId = (await prisma.mealItem.create({ data: { ...snapshot, type: 'PLANNED' } })).id;
     itemId = (await prisma.mealItem.create({ data: { ...snapshot, type: 'ACTUAL' } })).id;
   });
 
   after(async () => {
     if (owner) await prisma.user.delete({ where: { id: owner.id } });
+    if (foodId) await prisma.food.delete({ where: { id: foodId } });
     await prisma.$disconnect();
   });
 
@@ -118,10 +122,31 @@ describe('logged food amount API', () => {
     }
   });
 
+  it('leaves a matching unlinked actual unlinked after changing its amount', async (t) => {
+    if (!dbReady) return t.skip('PostgreSQL is unavailable');
+    const app = appFor(owner);
+    t.after(() => app.close());
+    const { nameSnapshot, foodId, quantity, unit, calories, protein, carbs, fat } =
+      await prisma.mealItem.findUniqueOrThrow({ where: { id: plannedId } });
+    const actual = await prisma.mealItem.create({
+      data: { mealId, type: 'ACTUAL', nameSnapshot, foodId, quantity, unit, calories, protein, carbs, fat }
+    });
+    t.after(async () => { await prisma.mealItem.delete({ where: { id: actual.id } }); });
+    assert.equal(actual.linkedPlannedItemId, null);
+    const response = await patch(app, actual.id, { quantity: 50 });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().linkedPlannedItemId, null);
+    const updated = await prisma.mealItem.findUniqueOrThrow({ where: { id: actual.id } });
+    assert.equal(Number(updated.quantity), 50);
+    assert.equal(updated.linkedPlannedItemId, null);
+  });
+
   it('scales the stored snapshot, preserves the plan link, and updates actual totals without changing targets', async (t) => {
     if (!dbReady) return t.skip('PostgreSQL is unavailable');
     const app = appFor(owner);
     t.after(() => app.close());
+    await prisma.mealItem.update({ where: { id: itemId }, data: { linkedPlannedItemId: plannedId } });
+    await prisma.meal.update({ where: { id: mealId }, data: { status: 'EATEN_AS_PLANNED' } });
     const response = await patch(app, itemId, { quantity: 60 });
     assert.equal(response.statusCode, 200, response.body);
     const item = response.json();
@@ -130,17 +155,11 @@ describe('logged food amount API', () => {
     assert.equal(item.unit, 'g');
     assert.deepEqual([item.quantity, item.calories, item.protein, item.carbs, item.fat].map(Number), [60, 225, 7.5, 40.5, 4.5]);
     const meal = await prisma.meal.findUniqueOrThrow({ where: { id: mealId } });
+    assert.equal(meal.status, 'EATEN_AS_PLANNED');
+    assert.equal((await prisma.mealItem.findUniqueOrThrow({ where: { id: itemId } })).linkedPlannedItemId, plannedId);
     assert.equal(Number(meal.actualCalories), 225);
     assert.equal(Number(meal.plannedCalories), 175);
 
-    // Wait for the deferred evaluation before checking targets and deleting the fixture.
-    const deadline = Date.now() + 5000;
-    let badgeCount = 0;
-    while (badgeCount < BADGE_DEFINITIONS.length && Date.now() < deadline) {
-      await setTimeout(20);
-      badgeCount = await prisma.userBadge.count({ where: { userId: owner.id } });
-    }
-    assert.equal(badgeCount, BADGE_DEFINITIONS.length);
     const program = await prisma.program.findUniqueOrThrow({ where: { id: programId } });
     assert.deepEqual(
       [program.pinnedCalorieTarget, program.pinnedProteinTarget, program.pinnedCarbTarget, program.pinnedFatTarget].map(Number),

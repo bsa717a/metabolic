@@ -42,7 +42,7 @@ export async function recalculateMealTotals(
       actualProtein: actual.protein,
       actualCarbs: actual.carbs,
       actualFat: actual.fat,
-      status: actualItems.length ? MealStatus.MODIFIED : undefined
+      status: !actualOnly && actualItems.length ? MealStatus.MODIFIED : undefined
     }
   });
 }
