@@ -164,6 +164,7 @@ export type UserAccountDetails = UserClientProfile & {
 };
 export type UserSummary = Pick<AppUser, 'id' | 'firstName' | 'lastName' | 'email'>;
 export type AdminUser = AppUser & {
+  lastLoginAt?: string | null;
   status: UserStatus;
   createdAt: string;
   coachCode?: string | null;
