@@ -748,6 +748,10 @@ model MealItem {
   food Food? @relation(fields: [foodId], references: [id])
   linkedPlannedItem MealItem? @relation("PlannedToActual", fields: [linkedPlannedItemId], references: [id], onDelete: SetNull)
   derivedActualItems MealItem[] @relation("PlannedToActual")
+
+  @@index([mealId])
+  @@index([linkedPlannedItemId])
+
 }
 
 model Food {
