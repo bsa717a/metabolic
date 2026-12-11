@@ -7,6 +7,14 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.49.0](https://github.com/bsa717a/metabolic/compare/v0.48.1...v0.49.0) (2026-12-11)
+
+
+### Features
+
+* **admin:** show last logged in on the admin user list ([f8945c8](https://github.com/bsa717a/metabolic/commit/f8945c89da8154168dce4aa07639b7056fb722b6))
+* **admin:** show last logged in on the admin user list ([47c536d](https://github.com/bsa717a/metabolic/commit/47c536d44c0b905039ec8b9774e5b4f2473177a9))
+
 ## [0.48.1](https://github.com/bsa717a/metabolic/compare/v0.48.0...v0.48.1) (2026-12-03)
 
 
