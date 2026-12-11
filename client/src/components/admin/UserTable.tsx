@@ -5,7 +5,7 @@ import { Card } from '../ui/Card';
 import { planLabel } from '../../utils/entitlements';
 import { EditUserDrawer } from './EditUserDrawer';
 
-type SortKey = 'name' | 'email' | 'role' | 'coach' | 'joined';
+type SortKey = 'name' | 'email' | 'role' | 'coach' | 'joined' | 'lastLoginAt';
 type SortDirection = 'asc' | 'desc';
 
 function formatRole(role: string) {
@@ -28,6 +28,15 @@ function compareStrings(a: string, b: string, direction: SortDirection) {
 function compareDates(a: string, b: string, direction: SortDirection) {
   const result = new Date(a).getTime() - new Date(b).getTime();
   return direction === 'asc' ? result : -result;
+}
+
+const loginFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
+});
+
+function loginTimestamp(value: AdminUser['lastLoginAt']) {
+  const time = Date.parse(value ?? '');
+  return Number.isFinite(time) ? time : -Infinity;
 }
 
 function matchesSearch(user: AdminUser, query: string) {
@@ -112,6 +121,12 @@ export function UserTable() {
       if (sortKey === 'email') return compareStrings(a.email, b.email, sortDirection);
       if (sortKey === 'role') return compareStrings(a.role, b.role, sortDirection);
       if (sortKey === 'coach') return compareStrings(coachLabel(a), coachLabel(b), sortDirection);
+      if (sortKey === 'lastLoginAt') {
+        const left = loginTimestamp(a.lastLoginAt);
+        const right = loginTimestamp(b.lastLoginAt);
+        if (left === right) return 0;
+        return sortDirection === 'asc' ? left - right : right - left;
+      }
       return compareDates(a.createdAt, b.createdAt, sortDirection);
     });
   }, [searchQuery, sortDirection, sortKey, users]);
@@ -238,10 +253,18 @@ export function UserTable() {
                     sortDirection={sortDirection}
                     onSort={handleSort}
                   />
+                  <SortableHeader
+                    label="Last logged in"
+                    sortKey="lastLoginAt"
+                    activeSortKey={sortKey}
+                    sortDirection={sortDirection}
+                    onSort={handleSort}
+                  />
                 </tr>
               </thead>
               <tbody>
                 {visibleUsers.map((user) => {
+                  const loginTime = loginTimestamp(user.lastLoginAt);
                   const selected = selectedUserId === user.id;
                   return (
                     <tr
@@ -272,7 +295,10 @@ export function UserTable() {
                         </span>
                       </td>
                       <td className="py-3 pr-4 text-app-text-muted">{user.phone ?? '—'}</td>
-                      <td className="py-3 text-app-text-muted">{formatDate(user.createdAt)}</td>
+                      <td className="py-3 pr-4 text-app-text-muted">{formatDate(user.createdAt)}</td>
+                      <td className="whitespace-nowrap py-3 text-app-text-muted">
+                        {Number.isFinite(loginTime) ? loginFormatter.format(loginTime) : 'Never'}
+                      </td>
                     </tr>
                   );
                 })}

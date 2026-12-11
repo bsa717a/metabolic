@@ -3,6 +3,7 @@ import { FoodSource, PlanTier, Role, SubscriptionStatus, UserStatus, Visibility 
 import { z } from 'zod';
 import { requireAuth } from '../auth/requireAuth.js';
 import { requireRole } from '../auth/requireRole.js';
+import { getLastLoginTimes } from '../services/lastLoginService.js';
 import { prisma } from '../db/prisma.js';
 import {
   assignPrimaryCoach,
@@ -310,9 +311,10 @@ export async function adminRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/api/admin/users', { preHandler: adminOnly }, async () => {
+  app.get('/api/admin/users', { preHandler: adminOnly }, async (request) => {
     const users = await listAdminUsers();
-    return users.map(serializeAdminUser);
+    const lastLogins = await getLastLoginTimes(users, undefined, request.log);
+    return users.map(user => ({ ...serializeAdminUser(user), lastLoginAt: lastLogins.get(user.id) ?? null }));
   });
 
   app.get('/api/admin/coaches', { preHandler: superAdminOnly }, async () => listCoaches());
