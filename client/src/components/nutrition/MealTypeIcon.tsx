@@ -26,7 +26,8 @@ export function MealTypeIcon({ name }: { name: string }) {
       height={40}
       alt=""
       title={LABEL[icon]}
-      className="size-10 shrink-0 rounded-xl object-contain"
+      // Below 360px the meal row has no room for it and would push the card off the screen.
+      className="size-10 shrink-0 rounded-xl object-contain max-[359px]:hidden"
     />
   );
 }

@@ -7,6 +7,7 @@ import {
   type FoodLookupOption,
   type PendingFoodLookup
 } from '../../hooks/useFoodSearchWithAi';
+import { useIsMobileViewport } from '../../hooks/useIsMobileViewport';
 import { formatLoggedPortion, type RecentlyEatenFood } from '../../utils/loggedPortion';
 
 function SectionLabel({ children }: { children: string }) {
@@ -64,6 +65,7 @@ export function FoodSearch({
   /** Ignore taps while a Just log today save is in flight. */
   disabled?: boolean;
 }) {
+  const isMobile = useIsMobileViewport();
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(autoFocus);
   const [acceptError, setAcceptError] = useState<string | null>(null);
@@ -123,17 +125,20 @@ export function FoodSearch({
 
   return (
     <div className="relative">
+      {/* Only the placeholder shrinks on phones: iOS zooms in on inputs whose own text is under 16px. */}
       <input
         className={
           compact
             ? 'w-full rounded-xl border border-app-border bg-app-surface px-3 py-1.5 text-sm text-app-text placeholder:text-app-text-muted'
-            : 'w-full rounded-2xl border border-app-border bg-app-surface p-3 text-app-text placeholder:text-app-text-muted'
+            : 'w-full rounded-2xl border border-app-border bg-app-surface p-3 text-app-text placeholder:text-app-text-muted max-sm:placeholder:text-sm'
         }
         aria-label="Search foods"
         autoFocus={autoFocus}
         placeholder={
           onSelectRecent
-            ? 'Search foods you have logged, or your library'
+            ? isMobile
+              ? 'Search your foods or library'
+              : 'Search foods you have logged, or your library'
             : compact
               ? 'Search foods to add…'
               : 'Search foods by name or alias'
