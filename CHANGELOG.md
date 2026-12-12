@@ -7,6 +7,19 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.50.0](https://github.com/bsa717a/metabolic/compare/v0.49.0...v0.50.0) (2026-12-12)
+
+
+### Features
+
+* **log:** meal chips, meal sections and day navigation on Today's Nutrition ([08b46d6](https://github.com/bsa717a/metabolic/commit/08b46d65e1d2f63c9eefbb4a1aa804b555ea8c05))
+* **log:** meal chips, meal sections and day navigation on Today's Nutrition ([7743f44](https://github.com/bsa717a/metabolic/commit/7743f440e3776a91abed18221fe69c73ba0d094c))
+
+
+### Bug Fixes
+
+* **log:** fit search placeholder on phones and stop plan view overflow at 320px ([243eea0](https://github.com/bsa717a/metabolic/commit/243eea006e7776e88affa4745cafd690b0fe5a80))
+
 ## [0.49.0](https://github.com/bsa717a/metabolic/compare/v0.48.1...v0.49.0) (2026-12-11)
 
 
