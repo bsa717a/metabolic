@@ -1,12 +1,13 @@
-import { MealItemType, MealStatus, Prisma } from '@prisma/client';
+import { MealItemType, MealStatus, Prisma, type MealSlotType } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
 import { addUtcDays, parseDateParam, toDateKey } from '../utils/dates.js';
 import { n } from '../utils/numbers.js';
 import { recalculateDailyLogTotals, recalculateMealTotals } from './totalsService.js';
-import { ensureDailyLogByUserId } from './dailyLogService.js';
+import { ensureDailyLogByUserId, type EnsureDailyLogOptions } from './dailyLogService.js';
 import { notifyMealActivity } from '../gamification/mealActivity.js';
 import { scheduleMealActivity } from '../gamification/scheduleMealActivity.js';
 import { dedupeMealsByNumber } from '../utils/dedupeMealsByNumber.js';
+import { chooseMealForSlot } from '../utils/logMealSlot.js';
 import { withClientNotes } from './mealNoteService.js';
 
 function hasNutritionActivity(meal: { status: string; plannedCalories: unknown; actualCalories: unknown; items: unknown[] }) {
@@ -132,6 +133,40 @@ export async function createMeal(userId: string, date: string, data: { name: str
   });
 }
 
+/** The day's Breakfast, Lunch, Dinner, or Snack to log food into, created when the day has none. */
+export async function ensureMealForSlot(
+  userId: string,
+  date: string,
+  slot: MealSlotType,
+  options?: EnsureDailyLogOptions
+) {
+  const log = await ensureDailyLogByUserId(userId, date, options);
+  if (!log) throw new Error('No active program found. Visit the dashboard first or contact your coach.');
+
+  for (let attempt = 0; ; attempt++) {
+    const meals = await prisma.meal.findMany({ where: { dailyLogId: log.id }, include: { items: true } });
+    const choice = chooseMealForSlot(meals, slot);
+    if (choice.action === 'reuse') return choice.meal;
+    try {
+      return await prisma.meal.create({
+        data: {
+          dailyLogId: log.id,
+          userId,
+          mealNumber: choice.mealNumber,
+          name: choice.name,
+          plannedTime: choice.plannedTime,
+          status: MealStatus.UPCOMING
+        },
+        include: { items: true }
+      });
+    } catch (error) {
+      // Another request took this meal number. Look again: it may have created this very meal.
+      const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+      if (!taken || attempt >= 2) throw error;
+    }
+  }
+}
+
 export async function markMealEatenAsPlanned(userId: string, mealId: string) {
   return prisma.$transaction(async (tx) => {
     const meal = await tx.meal.findFirstOrThrow({ where: { id: mealId, userId }, include: { items: true } });
@@ -188,7 +223,8 @@ export async function addMealItem(
         fat: Number(data.fat ?? 0)
       }
     });
-    await recalculateMealTotals(mealId, tx);
+    // Logged food never rewrites the meal's planned totals.
+    await recalculateMealTotals(mealId, tx, { actualOnly: itemType === MealItemType.ACTUAL, keepStatus: false });
     await recalculateDailyLogTotals(meal.dailyLogId, tx);
     return created;
   });

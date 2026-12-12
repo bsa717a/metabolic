@@ -1,19 +1,27 @@
 import { useLoggedFoodEditor } from '../../hooks/useLoggedFoodEditor';
 import { applyLoggedFoodChanges } from '../../utils/loggedFoodAmount';
-import { LoggedFoodErrorToast, LoggedFoodRow } from '../nutrition/LoggedFoodRow';
+import { LoggedFoodErrorToast } from '../nutrition/LoggedFoodRow';
 import { MealFoodLookup } from './MealFoodLookup';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Camera, ChevronDown, Leaf, Pencil, Plus, Utensils, X } from 'lucide-react';
 import type { Meal, MealItem } from '../../types';
 import { usePhotoPicker } from '../../hooks/usePhotoPicker';
 import { FoodSearch } from '../nutrition/FoodSearch';
-import { api, todayDateParam, todayKey } from '../../services/api';
-import { chooseJustLogMeal, JUST_LOG_MEAL_NAME } from '../../utils/justLogMeal';
+import { api, clientTimeZone, dayDateParam, todayDateParam, todayKey } from '../../services/api';
+import { useDayMeals } from '../../hooks/useDayMeals';
+import { useNow } from '../../hooks/useNow';
+import { defaultMealSlot, groupLoggedFood, mealSlotLabel, type MealSlot } from '../../utils/mealSlots';
+import { formatDay } from '../../utils/nutritionDay';
+import { LoggedMealSections } from './LoggedMealSections';
+import { MealChips } from './MealChips';
+import { NutritionDayNav } from './NutritionDayNav';
 import {
   claimFoodSave,
+  EMPTY_ACTUALS,
   reconcileSavedPending,
   sumActuals,
+  type ActualMacros,
   type PendingActual
 } from '../../utils/justLogOptimistic';
 import { readJustLogToday, writeJustLogToday } from '../../utils/justLogToday';
@@ -168,14 +176,8 @@ function formatPlannedTime(plannedTime?: string | null) {
     .replace(' PM', 'pm');
 }
 
-function itemCreatedAt(item: MealItem) {
-  return String((item as MealItem & { createdAt?: string }).createdAt ?? '');
-}
-
-function loggedActuals(meals: Meal[]) {
-  return meals
-    .flatMap((meal) => (meal.items ?? []).filter((item) => item.type === 'ACTUAL'))
-    .sort((a, b) => itemCreatedAt(b).localeCompare(itemCreatedAt(a)));
+function countActuals(meals: Meal[]) {
+  return meals.reduce((sum, meal) => sum + (meal.items ?? []).filter((item) => item.type === 'ACTUAL').length, 0);
 }
 
 function formatDetailMacros(item: MealItem) {
@@ -191,18 +193,9 @@ function formatDetailMacros(item: MealItem) {
   return `${Math.round(shown.calories)} kcal · ${Math.round(shown.protein)}g protein · ${Math.round(shown.carbs)}g carbs · ${Math.round(shown.fat)}g fat`;
 }
 
-export function TodayNutrition({
-  meals,
-  allMeals,
-  onChange,
-  showPlanToggle = false,
-  planExpanded = false,
-  onPlanExpandedChange,
-  enableMealFoodLookup = false,
-  onFoodAdded,
-  planSaveError = '',
-  onPendingActualsChange
-}: {
+type FoodPhoto = { file: File; previewUrl: string };
+
+type TodayNutritionProps = {
   meals: Meal[];
   /** Full day meal list for add-food parsing; dashboard `meals` may hide untouched planned slots. */
   allMeals?: Meal[];
@@ -215,7 +208,187 @@ export function TodayNutrition({
   enableMealFoodLookup?: boolean;
   onFoodAdded?: () => void | Promise<void>;
   /** Home rings add this on top of server actuals until the refresh includes the food. */
-  onPendingActualsChange?: (pending: { calories: number; protein: number; carbs: number; fat: number }) => void;
+  onPendingActualsChange?: (pending: ActualMacros) => void;
+};
+
+/**
+ * The card's header and selected day. Opens on today, and returns there when it remounts. `meals`
+ * and the other props are today's; a past day loads its own meals and never touches today's rings.
+ *
+ * A past day always shows the food log. Its plan stays on the nutrition plan page, so the plan
+ * toggle is hidden and nothing here can check off or edit an old plan.
+ */
+export function TodayNutrition(props: TodayNutritionProps) {
+  const { onChange, showPlanToggle = false, planExpanded = false, onPlanExpandedChange, planSaveError = '' } = props;
+  const now = new Date(useNow(60_000));
+  const today = todayKey(now);
+  // Null follows today, including past midnight.
+  const [pastDay, setPastDay] = useState<string | null>(null);
+  const date = pastDay && pastDay < today ? pastDay : today;
+  const isToday = date === today;
+  const past = useDayMeals(isToday ? null : date);
+
+  const [justLogToday, setJustLogToday] = useState(() => readJustLogToday());
+  const [focusSearch, setFocusSearch] = useState(true);
+  const [busy, setBusy] = useState(false);
+  // A chosen meal lasts for the day it was chosen on. Until then the clock decides.
+  const [chosenSlot, setChosenSlot] = useState<{ on: string; slot: MealSlot } | null>(null);
+  const slot = chosenSlot?.on === today ? chosenSlot.slot : defaultMealSlot(now);
+  // Kept here so a food typed before switching days is not lost.
+  const [entry, setEntry] = useState('');
+  const [photo, setPhoto] = useState<FoodPhoto | null>(null);
+
+  const loadedToday = useRef(today);
+  useEffect(() => {
+    if (loadedToday.current === today) return;
+    loadedToday.current = today;
+    void onChange();
+  }, [today, onChange]);
+
+  function selectDay(day: string) {
+    // Reopening the recent foods list on every step would cover the day.
+    setFocusSearch(false);
+    setPastDay(day < today ? day : null);
+  }
+
+  function toggleJustLog() {
+    const next = !justLogToday;
+    writeJustLogToday(next);
+    setFocusSearch(true);
+    setJustLogToday(next);
+  }
+
+  const headerActions = isToday ? (
+    <>
+      <button
+        type="button"
+        className="whitespace-nowrap text-sm font-semibold text-brand-green disabled:opacity-50"
+        disabled={busy}
+        onClick={toggleJustLog}
+      >
+        {justLogToday ? "Show today's plan" : 'Just log today'}
+      </button>
+      {showPlanToggle && !justLogToday && (
+        <Button type="button" variant="secondary" className="px-3" onClick={() => onPlanExpandedChange?.(!planExpanded)}>
+          {planExpanded ? 'Collapse all' : 'Expand all'}
+        </Button>
+      )}
+    </>
+  ) : (
+    <button
+      type="button"
+      className="relative whitespace-nowrap text-sm font-semibold text-brand-green after:absolute after:-inset-3 disabled:opacity-50"
+      aria-label="Back to today"
+      disabled={busy}
+      onClick={() => selectDay(today)}
+    >
+      Today
+    </button>
+  );
+
+  return (
+    <Card>
+      <div className="mb-4">
+        <div className="flex items-center justify-between gap-2">
+          <NutritionDayNav day={date} today={today} disabled={busy} onSelectDay={selectDay} />
+          <div className="flex shrink-0 items-center gap-3">
+            <div className="hidden items-center gap-3 sm:flex">{headerActions}</div>
+            <Link
+              to="/nutrition/plan"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-app-border text-app-text-muted transition hover:border-brand-green/50 hover:text-brand-green"
+              aria-label="Edit nutrition"
+            >
+              <Pencil size={16} />
+            </Link>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <SourcesLink />
+          <div className="flex items-center gap-3 sm:hidden">{headerActions}</div>
+        </div>
+      </div>
+      {planSaveError && <p className="mb-3 text-sm text-red-600">{planSaveError}</p>}
+      {!isToday && past.error && (
+        <p className="mb-3 text-sm text-red-600">
+          {past.error}{' '}
+          <button type="button" className="font-bold underline" onClick={() => void past.reload()}>
+            Try again
+          </button>
+        </p>
+      )}
+      {/* Keyed by day: no list, pending save, or edit from one day can appear on another. */}
+      <NutritionDay
+        key={date}
+        {...props}
+        {...(isToday
+          ? {}
+          : {
+              meals: past.meals ?? [],
+              allMeals: undefined,
+              onChange: past.reload,
+              onFoodAdded: undefined,
+              onPendingActualsChange: undefined
+            })}
+        date={date}
+        title={isToday ? 'Logged today' : `Logged ${formatDay(date, today)}`}
+        dayLabel={isToday ? null : formatDay(date, today)}
+        loaded={isToday || past.meals !== null}
+        loadFailed={!isToday && past.error !== null}
+        justLog={!isToday || justLogToday}
+        focusSearch={focusSearch}
+        slot={slot}
+        onSlotChange={(next) => setChosenSlot({ on: today, slot: next })}
+        entry={entry}
+        setEntry={setEntry}
+        photo={photo}
+        setPhoto={setPhoto}
+        onBusyChange={setBusy}
+      />
+    </Card>
+  );
+}
+
+/** One day's food and the ways to add to it. Everything here logs to `date`. */
+function NutritionDay({
+  meals,
+  allMeals,
+  onChange,
+  showPlanToggle = false,
+  planExpanded = false,
+  enableMealFoodLookup = false,
+  onFoodAdded,
+  onPendingActualsChange,
+  date,
+  title,
+  dayLabel,
+  loaded,
+  loadFailed,
+  justLog,
+  focusSearch,
+  slot,
+  onSlotChange,
+  entry,
+  setEntry,
+  photo,
+  setPhoto,
+  onBusyChange
+}: TodayNutritionProps & {
+  date: string;
+  title: string;
+  /** Named next to the meal when it is not today. */
+  dayLabel: string | null;
+  /** False until a past day's meals arrive. */
+  loaded: boolean;
+  loadFailed: boolean;
+  justLog: boolean;
+  focusSearch: boolean;
+  slot: MealSlot;
+  onSlotChange: (slot: MealSlot) => void;
+  entry: string;
+  setEntry: Dispatch<SetStateAction<string>>;
+  photo: FoodPhoto | null;
+  setPhoto: Dispatch<SetStateAction<FoodPhoto | null>>;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const mealsForParse = allMeals ?? meals;
   const { accepted, openReview } = useAiConsent();
@@ -229,8 +402,15 @@ export function TodayNutrition({
     setExpandedMealId(requestedMealId);
     setOpenedFromQuery(true);
   }
-  const [entry, setEntry] = useState('');
-  const [photo, setPhoto] = useState<{ file: File; previewUrl: string } | null>(null);
+  const [seenPlanExpanded, setSeenPlanExpanded] = useState(planExpanded);
+  if (seenPlanExpanded !== planExpanded) {
+    // Expand all / Collapse all starts every meal over.
+    setSeenPlanExpanded(planExpanded);
+    setHiddenWhenExpanded(new Set());
+    setExpandedMealId(null);
+    setDetailsMealId(null);
+  }
+  const entryRef = useRef<HTMLTextAreaElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [freeFoodsOpen, setFreeFoodsOpen] = useState(false);
@@ -245,9 +425,8 @@ export function TodayNutrition({
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionPrompt, setSuggestionPrompt] = useState('');
   const [suggestionIntro, setSuggestionIntro] = useState('');
-  const [justLogToday, setJustLogToday] = useState(() => readJustLogToday());
   const [recentFoods, setRecentFoods] = useState<RecentlyEatenFood[]>([]);
-  const [recentLoading, setRecentLoading] = useState(() => readJustLogToday());
+  const [recentLoading, setRecentLoading] = useState(true);
   const [recentTick, setRecentTick] = useState(0);
   const [quickLogError, setQuickLogError] = useState<string | null>(null);
   const [pendingActuals, setPendingActuals] = useState<PendingActual[]>([]);
@@ -256,7 +435,6 @@ export function TodayNutrition({
   const pendingActualsRef = useRef<PendingActual[]>([]);
   const serverActualCountRef = useRef<number | null>(null);
   const foodSaveLock = useRef(false);
-  const pendingMealRef = useRef<Promise<string> | null>(null);
 
   function updatePendingActuals(next: PendingActual[]) {
     pendingActualsRef.current = next;
@@ -274,9 +452,23 @@ export function TodayNutrition({
   );
   const editedMeals = meals.map((meal) => applyLoggedFoodChanges(meal, editChanges).meal);
 
+  const sections = useMemo(
+    () => groupLoggedFood(editedDay.map(({ meal }) => meal), pendingActuals, date),
+    [editedDay, pendingActuals, date]
+  );
+
   useEffect(() => {
     onPendingActualsChange?.(sumActuals([...pendingActuals, ...editedDay.map(({ delta }) => delta)]));
   }, [onPendingActualsChange, pendingActuals, editedDay]);
+
+  // Leaving today must not leave its unsaved food on the rings.
+  useEffect(() => () => onPendingActualsChange?.(EMPTY_ACTUALS), [onPendingActualsChange]);
+
+  const busy = saving || foodSaveBusy || editor.busy || freeFoodSaving !== null || suggestionSaving !== null;
+  useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
 
   useEffect(() => {
     if (!logToast) return;
@@ -285,7 +477,8 @@ export function TodayNutrition({
   }, [logToast]);
 
   useEffect(() => {
-    const serverCount = loggedActuals(mealsForParse).length;
+    if (!loaded) return;
+    const serverCount = countActuals(mealsForParse);
     if (serverActualCountRef.current === null) {
       serverActualCountRef.current = serverCount;
       return;
@@ -295,11 +488,12 @@ export function TodayNutrition({
     if (reconciled.pending.length !== pendingActualsRef.current.length) {
       updatePendingActuals(reconciled.pending);
     }
-  }, [mealsForParse]);
+  }, [loaded, mealsForParse]);
 
   useEffect(() => {
-    if (!justLogToday) return;
+    if (!justLog) return;
     let cancelled = false;
+    // Up to today on every day: what was eaten since is just as likely to be what was missed.
     api<RecentlyEatenFood[]>(`/api/foods/recently-eaten?${todayDateParam()}`)
       .then((rows) => {
         if (!cancelled) setRecentFoods(Array.isArray(rows) ? rows : []);
@@ -313,31 +507,21 @@ export function TodayNutrition({
     return () => {
       cancelled = true;
     };
-  }, [justLogToday, recentTick]);
+  }, [justLog, recentTick]);
 
-  function toggleJustLog() {
-    const next = !justLogToday;
-    writeJustLogToday(next);
-    if (next) setRecentLoading(true);
-    setJustLogToday(next);
-    setQuickLogError(null);
+  /** The server reuses the day's meal for the slot, or creates it. */
+  async function ensureMealId(target: MealSlot) {
+    const params = new URLSearchParams({ timeZone: clientTimeZone() });
+    const meal = await api<{ id: string }>(`/api/daily-logs/${date}/meals?${params}`, {
+      method: 'POST',
+      body: JSON.stringify({ slot: target })
+    });
+    return meal.id;
   }
 
-  function ensureMealId() {
-    const choice = chooseJustLogMeal(mealsForParse);
-    if (choice.action === 'reuse') return Promise.resolve(choice.mealId);
-    if (!pendingMealRef.current) {
-      pendingMealRef.current = api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
-        method: 'POST',
-        body: JSON.stringify({ name: choice.name, mealNumber: choice.mealNumber })
-      })
-        .then((meal) => meal.id)
-        .catch((err: unknown) => {
-          pendingMealRef.current = null;
-          throw err;
-        });
-    }
-    return pendingMealRef.current;
+  function addToMeal(target: MealSlot) {
+    onSlotChange(target);
+    entryRef.current?.focus();
   }
 
   async function logActualFood(food: {
@@ -362,6 +546,7 @@ export function TodayNutrition({
       carbs: Number(food.carbs) || 0,
       fat: Number(food.fat) || 0,
       foodId: food.foodId || null,
+      slot,
       saved: false
     };
     updatePendingActuals([pending, ...pendingActualsRef.current]);
@@ -369,7 +554,7 @@ export function TodayNutrition({
     setLogToast(null);
     try {
       try {
-        const mealId = await ensureMealId();
+        const mealId = await ensureMealId(slot);
         const started = performance.now();
         await api(`/api/meals/${mealId}/items`, {
           method: 'POST',
@@ -408,14 +593,14 @@ export function TodayNutrition({
     }
   }
 
-  // The meal this entry will log to (parsed from a "meal 5"/"for lunch"/"at 6pm" directive, or the
-  // expanded/next-meal fallback) — surfaced under the box so the user sees the target before adding.
+  // With the plan showing, the meal this entry will log to (parsed from a "meal 5"/"for lunch"/"at 6pm"
+  // directive, or the expanded/next-meal fallback) — surfaced under the box so the user sees the
+  // target before adding. Just log names its selected meal next to the chips instead.
   const detectedMealLabel = useMemo(() => {
-    if (!entry.trim() || isWaterLogRequest(entry)) return undefined;
-    if (justLogToday) return JUST_LOG_MEAL_NAME;
+    if (justLog || !entry.trim() || isWaterLogRequest(entry)) return undefined;
     const { targetMeal, newMeal } = parseFoodEntry(meals, entry, expandedMealId, mealsForParse);
     return targetMeal?.name ?? (newMeal ? `${newMeal.name} (new)` : undefined);
-  }, [entry, justLogToday, meals, mealsForParse, expandedMealId]);
+  }, [entry, justLog, meals, mealsForParse, expandedMealId]);
   const { openPicker: openPhotoPicker, fileInput: photoFileInput } = usePhotoPicker({
     disabled: saving,
     onSelect: selectPhoto,
@@ -440,13 +625,6 @@ export function TodayNutrition({
     }
     setExpandedMealId((current) => (current === mealId ? null : mealId));
     setDetailsMealId((current) => (current === mealId ? null : current));
-  }
-
-  function toggleAllMeals() {
-    setHiddenWhenExpanded(new Set());
-    setExpandedMealId(null);
-    setDetailsMealId(null);
-    onPlanExpandedChange?.(!planExpanded);
   }
 
   function clearPhoto() {
@@ -480,16 +658,8 @@ export function TodayNutrition({
   }
 
   async function addFreeFood(foodName: string) {
-    let targetMealId = justLogToday ? null : (expandedMealId ?? selectedFreeMealId ?? null);
-    if (justLogToday) {
-      try {
-        targetMealId = await ensureMealId();
-      } catch (err) {
-        setFreeFoodError(err instanceof Error ? err.message : 'Could not log that free food.');
-        return;
-      }
-    }
-    if (!targetMealId) {
+    const planMealId = expandedMealId ?? selectedFreeMealId;
+    if (!justLog && !planMealId) {
       setFreeFoodError('Select a meal first, then tap a food to log it.');
       return;
     }
@@ -497,6 +667,7 @@ export function TodayNutrition({
     setFreeFoodSaving(foodName);
     setFreeFoodError(null);
     try {
+      const targetMealId = justLog || !planMealId ? await ensureMealId(slot) : planMealId;
       await api(`/api/meals/${targetMealId}/items`, {
         method: 'POST',
         body: JSON.stringify({
@@ -511,7 +682,7 @@ export function TodayNutrition({
         })
       });
       setExpandedMealId(targetMealId);
-      if (justLogToday) setRecentTick((tick) => tick + 1);
+      if (justLog) setRecentTick((tick) => tick + 1);
       await onChange();
     } catch (err) {
       setFreeFoodError(err instanceof Error ? err.message : 'Could not log that free food.');
@@ -551,16 +722,8 @@ export function TodayNutrition({
   }
 
   async function addMealSuggestion(option: MealSuggestion) {
-    let targetMealId = justLogToday ? null : (expandedMealId ?? selectedSuggestionMealId ?? null);
-    if (justLogToday) {
-      try {
-        targetMealId = await ensureMealId();
-      } catch (err) {
-        setSuggestionError(err instanceof Error ? err.message : 'Could not log that meal option.');
-        return;
-      }
-    }
-    if (!targetMealId) {
+    const planMealId = expandedMealId ?? selectedSuggestionMealId;
+    if (!justLog && !planMealId) {
       setSuggestionError('Select a meal first, then tap an option to log it.');
       return;
     }
@@ -568,6 +731,7 @@ export function TodayNutrition({
     setSuggestionSaving(option.name);
     setSuggestionError(null);
     try {
+      const targetMealId = justLog || !planMealId ? await ensureMealId(slot) : planMealId;
       await api(`/api/meals/${targetMealId}/items`, {
         method: 'POST',
         body: JSON.stringify({
@@ -583,7 +747,7 @@ export function TodayNutrition({
       });
       setEntry('');
       setExpandedMealId(targetMealId);
-      if (justLogToday) setRecentTick((tick) => tick + 1);
+      if (justLog) setRecentTick((tick) => tick + 1);
       await onChange();
       try {
         await api(`/api/gamification/meals/${targetMealId}/log`, {
@@ -618,7 +782,7 @@ export function TodayNutrition({
       setSaving(true);
       setError(null);
       try {
-        await api(`/api/hydration/log?${todayDateParam()}`, {
+        await api(`/api/hydration/log?${dayDateParam(date)}`, {
           method: 'POST',
           body: JSON.stringify({ text: input, source: 'AI' })
         });
@@ -634,7 +798,7 @@ export function TodayNutrition({
     }
 
     const { targetMeal, newMeal, foodText } = parseFoodEntry(meals, input, expandedMealId, mealsForParse);
-    if (!targetMeal && !newMeal && !justLogToday) {
+    if (!targetMeal && !newMeal && !justLog) {
       setError('No meal is available for today.');
       return;
     }
@@ -664,13 +828,13 @@ export function TodayNutrition({
 
       if (!lookup.items.length) throw new Error('Could not estimate nutrition for that food.');
 
-      // Just log today always uses its own slot. Otherwise log to the parsed meal, or create "Meal N".
-      const mealId = justLogToday
-        ? await ensureMealId()
+      // Just log uses the selected meal. Otherwise log to the parsed meal, or create "Meal N".
+      const mealId = justLog
+        ? await ensureMealId(slot)
         : targetMeal
           ? targetMeal.id
           : (
-              await api<{ id: string }>(`/api/daily-logs/${todayKey()}/meals`, {
+              await api<{ id: string }>(`/api/daily-logs/${date}/meals`, {
                 method: 'POST',
                 body: JSON.stringify(newMeal)
               })
@@ -707,17 +871,21 @@ export function TodayNutrition({
           )
       );
 
-      await api(`/api/gamification/meals/${mealId}/log`, {
-        method: 'POST',
-        body: JSON.stringify({
-          status: 'ATE_SOMETHING_DIFFERENT',
-          actualFoodDescription: foodText || 'Dashboard quick add'
-        })
-      });
+      try {
+        await api(`/api/gamification/meals/${mealId}/log`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'ATE_SOMETHING_DIFFERENT',
+            actualFoodDescription: foodText || 'Dashboard quick add'
+          })
+        });
+      } catch {
+        // The food is logged. An error here would invite adding it twice.
+      }
       setEntry('');
       clearPhoto();
       setExpandedMealId(mealId);
-      if (justLogToday) setRecentTick((tick) => tick + 1);
+      if (justLog) setRecentTick((tick) => tick + 1);
       await onChange();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add food.');
@@ -727,35 +895,11 @@ export function TodayNutrition({
   }
 
   return (
-    <Card>
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-brand-navy dark:text-brand-off-white">Today&apos;s Nutrition</h2>
-          <SourcesLink className="mt-1" />
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
-          <button type="button" className="whitespace-nowrap text-sm font-semibold text-brand-green" onClick={toggleJustLog}>
-            {justLogToday ? "Show today's plan" : 'Just log today'}
-          </button>
-          {showPlanToggle && !justLogToday && (
-            <Button type="button" variant="secondary" className="px-3" onClick={toggleAllMeals}>
-              {planExpanded ? 'Collapse all' : 'Expand all'}
-            </Button>
-          )}
-          <Link
-            to="/nutrition/plan"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-app-border text-app-text-muted transition hover:border-brand-green/50 hover:text-brand-green"
-            aria-label="Edit nutrition"
-          >
-            <Pencil size={16} />
-          </Link>
-        </div>
-      </div>
-      {planSaveError && <p className="mb-3 text-sm text-red-600">{planSaveError}</p>}
-      {justLogToday ? (
+    <>
+      {justLog ? (
         <div className="space-y-3">
           <FoodSearch
-            autoFocus
+            autoFocus={focusSearch}
             disabled={foodSaveBusy || editor.busy}
             recentFoods={recentFoods}
             recentLoading={recentLoading}
@@ -785,15 +929,6 @@ export function TodayNutrition({
             }
           />
           {quickLogError && <p className="text-sm text-red-600">{quickLogError}</p>}
-          {pendingActuals.map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-3 rounded-2xl bg-app-muted p-3">
-              <p className="min-w-0 font-semibold text-app-text">{item.name}</p>
-              <p className="shrink-0 text-sm text-app-text-muted">{Math.round(Number(item.calories))} kcal</p>
-            </div>
-          ))}
-          {loggedActuals(editedDay.map(({ meal }) => meal)).map((item) => (
-            <LoggedFoodRow key={item.id} item={item} editor={{ ...editor, busy: editor.busy || foodSaveBusy }} className="rounded-2xl bg-app-muted" />
-          ))}
         </div>
       ) : meals.length > 0 ? (
         <div className="space-y-3">
@@ -898,10 +1033,24 @@ export function TodayNutrition({
       )}
       <div className="mt-4 border-t border-app-border pt-4">
         <p className="mb-2 text-sm font-medium text-app-text">Add food directly or ask about restaurant choices</p>
+        {justLog && (
+          <>
+            <MealChips selected={slot} onSelect={onSlotChange} />
+            <p className="mb-2.5 mt-2 text-xs text-app-text-muted" aria-live="polite">
+              Adding to <span className="font-medium text-app-text">{mealSlotLabel(slot)}</span>
+              {dayLabel && <> on {dayLabel}</>}
+            </p>
+          </>
+        )}
         <div className="flex gap-2">
           <textarea
-            className="min-h-24 flex-1 rounded-xl border border-app-border bg-app-bg p-3 text-sm"
-            placeholder="Type what you ate, log water (e.g. 16 oz water), or mention a meal like lunch."
+            ref={entryRef}
+            className="min-h-24 w-full min-w-0 flex-1 rounded-xl border border-app-border bg-app-bg p-3 text-sm"
+            placeholder={
+              justLog
+                ? `Type what you ate for ${slot === 'SNACK' ? 'a snack' : mealSlotLabel(slot).toLowerCase()}, log water, or ask about a restaurant.`
+                : 'Type what you ate, log water (e.g. 16 oz water), or mention a meal like lunch.'
+            }
             value={entry}
             onChange={(event) => setEntry(event.target.value)}
           />
@@ -962,37 +1111,58 @@ export function TodayNutrition({
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
         {saving && <p className="mt-2 text-sm text-app-text-muted">Adding food…</p>}
       </div>
+      {justLog &&
+        (loaded ? (
+          <LoggedMealSections
+            title={title}
+            sections={sections}
+            selected={slot}
+            editor={{ ...editor, busy: editor.busy || foodSaveBusy }}
+            onAdd={addToMeal}
+          />
+        ) : (
+          !loadFailed && (
+            <p className="mt-4 border-t border-app-border pt-4 text-sm text-app-text-muted">Loading {dayLabel}…</p>
+          )
+        ))}
       <Drawer open={freeFoodsOpen} title="Free foods" onClose={() => setFreeFoodsOpen(false)}>
         <div className="space-y-5">
           <p className="text-sm text-app-text-muted">
-            Tap a food to log it as a zero-macro add-on. If a meal is expanded, it will be added there automatically.
+            Tap a food to log it as a zero-macro add-on.
+            {!justLog && ' If a meal is expanded, it will be added there automatically.'}
           </p>
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-muted">Log to meal</p>
-            <div className="flex flex-wrap gap-2">
-              {meals.map((meal) => {
-                const active = (expandedMealId ?? selectedFreeMealId) === meal.id;
-                return (
-                  <button
-                    key={meal.id}
-                    type="button"
-                    className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                      active
-                        ? 'bg-brand-green text-brand-navy'
-                        : 'border border-app-border bg-app-surface text-app-text-muted hover:border-brand-green/50 hover:text-app-text'
-                    }`}
-                    onClick={() => {
-                      setSelectedFreeMealId(meal.id);
-                      setFreeFoodError(null);
-                    }}
-                  >
-                    {meal.mealNumber}. {meal.name}
-                  </button>
-                );
-              })}
-            </div>
-            {!expandedMealId && !selectedFreeMealId && (
-              <p className="mt-2 text-sm text-brand-gold">Select a meal, then tap a free food to log it.</p>
+            {justLog ? (
+              <MealChips selected={slot} onSelect={onSlotChange} />
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {meals.map((meal) => {
+                    const active = (expandedMealId ?? selectedFreeMealId) === meal.id;
+                    return (
+                      <button
+                        key={meal.id}
+                        type="button"
+                        className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                          active
+                            ? 'bg-brand-green text-brand-navy'
+                            : 'border border-app-border bg-app-surface text-app-text-muted hover:border-brand-green/50 hover:text-app-text'
+                        }`}
+                        onClick={() => {
+                          setSelectedFreeMealId(meal.id);
+                          setFreeFoodError(null);
+                        }}
+                      >
+                        {meal.mealNumber}. {meal.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!expandedMealId && !selectedFreeMealId && (
+                  <p className="mt-2 text-sm text-brand-gold">Select a meal, then tap a free food to log it.</p>
+                )}
+              </>
             )}
           </div>
           {freeFoodError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{freeFoodError}</p>}
@@ -1038,30 +1208,36 @@ export function TodayNutrition({
           )}
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-muted">Log to meal</p>
-            <div className="flex flex-wrap gap-2">
-              {meals.map((meal) => {
-                const active = (expandedMealId ?? selectedSuggestionMealId) === meal.id;
-                return (
-                  <button
-                    key={meal.id}
-                    type="button"
-                    className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                      active
-                        ? 'bg-brand-green text-brand-navy'
-                        : 'border border-app-border bg-app-surface text-app-text-muted hover:border-brand-green/50 hover:text-app-text'
-                    }`}
-                    onClick={() => {
-                      setSelectedSuggestionMealId(meal.id);
-                      setSuggestionError(null);
-                    }}
-                  >
-                    {meal.mealNumber}. {meal.name}
-                  </button>
-                );
-              })}
-            </div>
-            {!expandedMealId && !selectedSuggestionMealId && (
-              <p className="mt-2 text-sm text-brand-gold">Select a meal, then tap an option to log it.</p>
+            {justLog ? (
+              <MealChips selected={slot} onSelect={onSlotChange} />
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {meals.map((meal) => {
+                    const active = (expandedMealId ?? selectedSuggestionMealId) === meal.id;
+                    return (
+                      <button
+                        key={meal.id}
+                        type="button"
+                        className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                          active
+                            ? 'bg-brand-green text-brand-navy'
+                            : 'border border-app-border bg-app-surface text-app-text-muted hover:border-brand-green/50 hover:text-app-text'
+                        }`}
+                        onClick={() => {
+                          setSelectedSuggestionMealId(meal.id);
+                          setSuggestionError(null);
+                        }}
+                      >
+                        {meal.mealNumber}. {meal.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!expandedMealId && !selectedSuggestionMealId && (
+                  <p className="mt-2 text-sm text-brand-gold">Select a meal, then tap an option to log it.</p>
+                )}
+              </>
             )}
           </div>
           {suggestionLoading && <p className="text-sm text-app-text-muted">Looking up options...</p>}
@@ -1101,6 +1277,6 @@ export function TodayNutrition({
           {logToast}
         </p>
       )}
-    </Card>
+    </>
   );
 }

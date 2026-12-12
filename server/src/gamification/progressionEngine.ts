@@ -417,6 +417,9 @@ async function updateStreak(
   const lastDate = streak.lastCompletedDate ? startOfUtcDay(streak.lastCompletedDate) : null;
   const yesterday = addUtcDays(today, -1);
 
+  // Filling in an earlier day must not move the streak's last day back or count it again.
+  if (eventDate && lastDate && lastDate.getTime() > today.getTime()) return;
+
   if (completedToday) {
     if (!lastDate || lastDate.getTime() < yesterday.getTime()) {
       const missed = lastDate && lastDate.getTime() < yesterday.getTime();

@@ -264,7 +264,18 @@ async function seedMealsIfNeeded(
   }
 }
 
-export async function ensureDailyLog(userId: string, program: Program & { metrics: ProgramMetric[] }, targetDate: Date) {
+/**
+ * `keepTargets` is for logging to a past day: filling in a missing meal list must not restamp the
+ * targets that day already had. A day with no log yet still gets its starting targets.
+ */
+export type EnsureDailyLogOptions = { keepTargets?: boolean };
+
+export async function ensureDailyLog(
+  userId: string,
+  program: Program & { metrics: ProgramMetric[] },
+  targetDate: Date,
+  { keepTargets = false }: EnsureDailyLogOptions = {}
+) {
   const day = startOfUtcDay(targetDate);
 
   // The nutrition/exercise templates in effect for this date (weekly PlanPeriod), falling back to
@@ -296,7 +307,16 @@ export async function ensureDailyLog(userId: string, program: Program & { metric
         planProgramForDay,
         priorLog?.meals.length ? priorLog.id : null
       );
-      await stampFrozenTargets(existing.id, program, day);
+      if (keepTargets) {
+        // Seeding from a template stamps that template's targets on the log.
+        const { calorieTarget, proteinTarget, carbTarget, fatTarget } = existing;
+        await prisma.dailyLog.update({
+          where: { id: existing.id },
+          data: { calorieTarget, proteinTarget, carbTarget, fatTarget }
+        });
+      } else {
+        await stampFrozenTargets(existing.id, program, day);
+      }
     } else if (!existing.mealsInitializedAt) {
       await markMealsInitialized(existing.id);
     }
@@ -418,14 +438,14 @@ export async function ensureSelfDirectedProgram(userId: string) {
   });
 }
 
-export async function ensureDailyLogByUserId(userId: string, date: string) {
+export async function ensureDailyLogByUserId(userId: string, date: string, options?: EnsureDailyLogOptions) {
   const program = await prisma.program.findFirst({
     where: { userId, status: ProgramStatus.ACTIVE },
     include: { metrics: true }
   });
   if (!program) return null;
   const day = parseDateParam(date);
-  return ensureDailyLog(userId, program, day);
+  return ensureDailyLog(userId, program, day, options);
 }
 
 export async function ensureTodayDailyLogByUserId(userId: string) {

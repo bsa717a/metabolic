@@ -2,7 +2,7 @@ import { HydrationSource, ProgramStatus } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
 import { addUtcDays, parseDateKeyParam, parseDateParam, startOfUtcDay, userDayKey } from '../utils/dates.js';
 import { parseWaterAmountOz } from '../utils/waterParse.js';
-import { ensureDailyLogByUserId, userTodayDate } from './dailyLogService.js';
+import { ensureDailyLogByUserId, userTodayDate, type EnsureDailyLogOptions } from './dailyLogService.js';
 import { recordWaterGoalDay, revertWaterGoalDay } from '../gamification/progressionEngine.js';
 
 export type HydrationSummary = {
@@ -80,9 +80,14 @@ async function resolveDateKey(userId: string, dateKey?: string | null, timeZone?
   return userDayKey(tz);
 }
 
-async function ensureUserDailyLog(userId: string, dateKey?: string | null, timeZone?: string | null) {
+async function ensureUserDailyLog(
+  userId: string,
+  dateKey?: string | null,
+  timeZone?: string | null,
+  options?: EnsureDailyLogOptions
+) {
   const resolved = await resolveDateKey(userId, dateKey, timeZone);
-  const dailyLog = await ensureDailyLogByUserId(userId, resolved);
+  const dailyLog = await ensureDailyLogByUserId(userId, resolved, options);
   if (!dailyLog) throw new Error('No active program found');
   return dailyLog;
 }
@@ -132,7 +137,7 @@ export async function getHydrationSummary(
 
 export async function logWater(
   userId: string,
-  input: { amountOz?: number; text?: string; source?: HydrationSource; dateKey?: string | null; timeZone?: string | null }
+  input: { amountOz?: number; text?: string; source?: HydrationSource; dateKey?: string | null; timeZone?: string | null } & EnsureDailyLogOptions
 ) {
   let amountOz = input.amountOz;
   if (amountOz == null && input.text) {
@@ -142,7 +147,7 @@ export async function logWater(
     throw new Error('Could not parse a valid water amount. Try "16 oz water" or "drank a glass of water".');
   }
 
-  const dailyLog = await ensureUserDailyLog(userId, input.dateKey, input.timeZone);
+  const dailyLog = await ensureUserDailyLog(userId, input.dateKey, input.timeZone, { keepTargets: input.keepTargets });
   const source = input.source ?? HydrationSource.MANUAL;
 
   await prisma.$transaction(async (tx) => {

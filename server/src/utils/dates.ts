@@ -88,6 +88,38 @@ export function resolveRequestTimeZone(
   return clientTimeZone ?? profileTimeZone ?? null;
 }
 
+/** Furthest-ahead zone. Only used to bound "future" when we know nothing about the user's clock. */
+const LATEST_TIME_ZONE = 'Pacific/Kiritimati';
+
+/**
+ * Day to log food or water on. Defaults to the user's today. Throws a 400 for a malformed date or
+ * a day that has not started yet for the user.
+ */
+export function resolveLogDay(
+  query: unknown,
+  profileTimeZone: string | null | undefined,
+  now = new Date()
+): { dateKey: string; timeZone: string | null; isPast: boolean } {
+  const { date } = (query ?? {}) as { date?: unknown };
+  const timeZone = resolveRequestTimeZone(parseClientDayQuery(query).timeZone, profileTimeZone);
+  const today = userDayKey(timeZone, now);
+  if (date === undefined) return { dateKey: today, timeZone, isPast: false };
+
+  if (typeof date !== 'string' || !DATE_KEY_RE.test(date) || !isCalendarDay(date)) {
+    throw Object.assign(new Error('Date must be YYYY-MM-DD'), { statusCode: 400 });
+  }
+  if (date > (timeZone ? today : userDayKey(LATEST_TIME_ZONE, now))) {
+    throw Object.assign(new Error('You can only log to today or a past day.'), { statusCode: 400 });
+  }
+  return { dateKey: date, timeZone, isPast: date < today };
+}
+
+/** Rejects days such as 2026-02-30, which Date.UTC would roll into March. */
+function isCalendarDay(dateKey: string) {
+  const day = new Date(`${dateKey}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && toDateKey(day) === dateKey;
+}
+
 export function addUtcDays(date: Date, days: number) {
   const next = new Date(date);
   next.setUTCDate(next.getUTCDate() + days);
