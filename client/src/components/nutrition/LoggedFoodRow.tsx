@@ -7,10 +7,12 @@ import { MAX_LOGGED_AMOUNT, MIN_LOGGED_AMOUNT, validLoggedAmount } from '../../u
 import { portionStep } from '../../utils/portionDisplay';
 import { Button } from '../ui/Button';
 
-export function LoggedFoodRow({ item, editor, className }: {
+export function LoggedFoodRow({ item, editor, className, compact = false }: {
   item: MealItem;
   editor: LoggedFoodEditor;
   className?: string;
+  /** Amount and calories only, for the meal sections on the home card. */
+  compact?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const unit = item.unit?.trim() || 'serving';
@@ -32,19 +34,26 @@ export function LoggedFoodRow({ item, editor, className }: {
     <div className={className}>
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-app-text hover:bg-app-muted disabled:opacity-60"
+        className={`flex w-full items-center justify-between gap-2 text-left text-app-text disabled:opacity-60 ${
+          compact ? 'py-1.5' : 'rounded-xl px-3 py-2 hover:bg-app-muted'
+        }`}
         onClick={() => setDraft((current) => current === null ? String(Number(item.quantity)) : null)}
         aria-label={`Edit amount for ${item.nameSnapshot}`}
         aria-expanded={draft !== null}
         disabled={editor.busy}
       >
         <span className="min-w-0">
-          <span className="block font-semibold">{item.nameSnapshot}</span>
+          <span className={`block font-semibold ${compact ? 'text-sm' : ''}`}>{item.nameSnapshot}</span>
           <span className="block text-xs text-app-text-muted">
-            {Number(item.quantity)} {unit} · {Math.round(Number(item.calories))} kcal · {Math.round(Number(item.protein))}g P · {Math.round(Number(item.carbs))}g C · {Math.round(Number(item.fat))}g F
+            {Number(item.quantity)} {unit}
+            {!compact && <> · {Math.round(Number(item.calories))} kcal · {Math.round(Number(item.protein))}g P · {Math.round(Number(item.carbs))}g C · {Math.round(Number(item.fat))}g F</>}
           </span>
         </span>
-        <Pencil size={14} className="shrink-0 text-app-text-muted" aria-hidden />
+        {compact ? (
+          <span className="shrink-0 text-[13px] text-app-text-muted">{Math.round(Number(item.calories))} cal</span>
+        ) : (
+          <Pencil size={14} className="shrink-0 text-app-text-muted" aria-hidden />
+        )}
       </button>
       {draft !== null && (
         <div className="space-y-3 border-t border-app-border p-3">

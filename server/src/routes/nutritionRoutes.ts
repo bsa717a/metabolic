@@ -1,11 +1,11 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
-import type { Role } from '@prisma/client';
+import { MealSlotType, type Role } from '@prisma/client';
 import { z } from 'zod';
 import { requireAuth } from '../auth/requireAuth.js';
 import { requireAiConsent } from '../auth/requireAiConsent.js';
 import { requireFeature } from '../auth/requireFeature.js';
 import { canAccessUser } from '../auth/requireRole.js';
-import { addBlankMeal, addMealItem, applyMealForward, clearMealPlannedFoods, copyDayFromPreviousDay, copyDayPlanForward, copyDayPlanToDates, copyMealFromPreviousDay, createMeal, deleteMealItem, getMealsForDate, markMealEatenAsPlanned, saveBuiltDayPlan, setPlannedItemLogged, swapMeals, updateLoggedMealItemAmount, updateMealItem } from '../services/nutritionService.js';
+import { addBlankMeal, addMealItem, applyMealForward, clearMealPlannedFoods, copyDayFromPreviousDay, copyDayPlanForward, copyDayPlanToDates, copyMealFromPreviousDay, createMeal, deleteMealItem, ensureMealForSlot, getMealsForDate, markMealEatenAsPlanned, saveBuiltDayPlan, setPlannedItemLogged, swapMeals, updateLoggedMealItemAmount, updateMealItem } from '../services/nutritionService.js';
 import { ensureDailyLogByUserId } from '../services/dailyLogService.js';
 import { applyTemplateToDailyLog, getProgramDefaultTemplate, getTemplateForActor, listTemplatesForUser } from '../services/nutritionTemplateService.js';
 import { getGroceryShoppingList } from '../services/shoppingListService.js';
@@ -16,6 +16,7 @@ import { adoptProposedPlan, getPlanProposal, getPlanStatus, PlanAdoptError } fro
 import { getUserNutritionTargets, setUserNutritionTargets } from '../services/nutritionTargetService.js';
 import { recommendMeals, saveMealRecommendation } from '../services/mealRecommendationService.js';
 import { nutritionTemplateApplyErrorStatus } from '../utils/nutritionTemplateErrors.js';
+import { resolveLogDay } from '../utils/dates.js';
 import { normalizePlannedTimeStorage } from '../utils/meals.js';
 import { prisma } from '../db/prisma.js';
 import { registerMealNoteRoutes } from './mealNoteRoutes.js';
@@ -99,6 +100,38 @@ export function registerMealItemAmountRoute(app: FastifyInstance, authenticate: 
   });
 }
 
+export function registerCreateMealRoute(app: FastifyInstance, authenticate: preHandlerHookHandler = requireAuth) {
+  app.post('/api/daily-logs/:date/meals', { preHandler: authenticate }, async (request, reply) => {
+    const body = z
+      .object({
+        name: z.string().optional(),
+        mealNumber: z.number().optional(),
+        plannedTime: plannedTimeSchema.optional(),
+        /** Logging food: reuse or create the day's meal for this slot. Today or earlier only. */
+        slot: z.nativeEnum(MealSlotType).optional()
+      })
+      .parse(request.body);
+    const date = (request.params as { date: string }).date;
+    try {
+      if (body.slot) {
+        const day = resolveLogDay({ ...(request.query as object), date }, request.appUser!.timezone);
+        return await ensureMealForSlot(request.appUser!.id, day.dateKey, body.slot, { keepTargets: day.isPast });
+      }
+      if (body.mealNumber == null) {
+        return await addBlankMeal(request.appUser!.id, date, body.name ?? 'New meal');
+      }
+      return await createMeal(request.appUser!.id, date, {
+        name: body.name ?? `Meal ${body.mealNumber}`,
+        mealNumber: body.mealNumber,
+        plannedTime: body.plannedTime
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create meal';
+      return reply.code(400).send({ error: message });
+    }
+  });
+}
+
 export async function nutritionRoutes(app: FastifyInstance) {
   registerMealItemAmountRoute(app);
   registerMealNoteRoutes(app);
@@ -113,29 +146,7 @@ export async function nutritionRoutes(app: FastifyInstance) {
     }
     return getMealsForDate(request.appUser!.id, date);
   });
-  app.post('/api/daily-logs/:date/meals', { preHandler: requireAuth }, async (request, reply) => {
-    const body = z
-      .object({
-        name: z.string().optional(),
-        mealNumber: z.number().optional(),
-        plannedTime: plannedTimeSchema.optional()
-      })
-      .parse(request.body);
-    const date = (request.params as { date: string }).date;
-    try {
-      if (body.mealNumber == null) {
-        return await addBlankMeal(request.appUser!.id, date, body.name ?? 'New meal');
-      }
-      return await createMeal(request.appUser!.id, date, {
-        name: body.name ?? `Meal ${body.mealNumber}`,
-        mealNumber: body.mealNumber,
-        plannedTime: body.plannedTime
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create meal';
-      return reply.code(400).send({ error: message });
-    }
-  });
+  registerCreateMealRoute(app);
   app.patch('/api/meals/:id', { preHandler: requireAuth }, async (request) => {
     const mealId = (request.params as { id: string }).id;
     await mealOwnerForActor(request.appUser!, mealId);

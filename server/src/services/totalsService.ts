@@ -22,7 +22,7 @@ function sumItems(items: { calories: unknown; protein: unknown; carbs: unknown; 
 export async function recalculateMealTotals(
   mealId: string,
   tx: PrismaExecutor = prisma,
-  { actualOnly = false } = {}
+  { actualOnly = false, keepStatus = actualOnly }: { actualOnly?: boolean; keepStatus?: boolean } = {}
 ) {
   const items = await tx.mealItem.findMany({
     where: { mealId, type: actualOnly ? MealItemType.ACTUAL : undefined }
@@ -42,7 +42,7 @@ export async function recalculateMealTotals(
       actualProtein: actual.protein,
       actualCarbs: actual.carbs,
       actualFat: actual.fat,
-      status: !actualOnly && actualItems.length ? MealStatus.MODIFIED : undefined
+      status: !keepStatus && actualItems.length ? MealStatus.MODIFIED : undefined
     }
   });
 }

@@ -1,3 +1,5 @@
+import type { MealSlot } from './mealSlots';
+
 export type ActualMacros = {
   calories: number;
   protein: number;
@@ -11,6 +13,7 @@ export type PendingActual = ActualMacros & {
   quantity: number;
   unit: string;
   foodId?: string | null;
+  slot: MealSlot;
   /** True after the server accepted the item, until a refresh that includes it lands. */
   saved: boolean;
 };

@@ -10,6 +10,7 @@ import {
 function pending(overrides: Partial<PendingActual> & Pick<PendingActual, 'id' | 'saved'>): PendingActual {
   return {
     name: 'Apple',
+    slot: 'SNACK',
     quantity: 1,
     unit: 'serving',
     calories: 95,

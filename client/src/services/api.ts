@@ -149,7 +149,11 @@ export function clientTimeZone() {
 }
 
 export function todayDateParam() {
-  const params = new URLSearchParams({ date: todayKey() });
+  return dayDateParam(todayKey());
+}
+
+export function dayDateParam(date: string) {
+  const params = new URLSearchParams({ date });
   const timeZone = clientTimeZone();
   if (timeZone) params.set('timeZone', timeZone);
   return params.toString();
