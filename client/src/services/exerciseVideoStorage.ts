@@ -3,8 +3,15 @@ import type { AdminExercise } from '../types';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
-const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
+/** Uploads go through Cloud Run, which refuses requests over 32 MiB. Matches the server cap. */
+const MAX_FILE_SIZE_BYTES = 30 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ['mp4', 'webm', 'mov', 'm4v'];
+
+function videoTooLargeMessage(bytes: number) {
+  // Rounded up, so a file just over the cap never reads as "30 MB".
+  const size = Math.ceil(bytes / (1024 * 1024));
+  return `This video is ${size} MB. Videos must be 30 MB or smaller. Try compressing it (for example, export at 720p) or paste a YouTube or Vimeo link instead.`;
+}
 
 export function validateExerciseVideoFile(file: File) {
   const ext = file.name.split('.').pop()?.toLowerCase();
@@ -14,7 +21,7 @@ export function validateExerciseVideoFile(file: File) {
     throw new Error('Please choose a video file.');
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    throw new Error('Each video must be 100 MB or smaller.');
+    throw new Error(videoTooLargeMessage(file.size));
   }
 }
 
@@ -32,7 +39,7 @@ async function postFile(path: string, field: string, file: File, token: string):
 }
 
 /** Sends one file to an admin exercise endpoint and returns the updated exercise. */
-export async function uploadExerciseFile(path: string, field: string, file: File) {
+export async function uploadExerciseFile(path: string, field: string, file: File, tooLargeMessage?: string) {
   const token = await getIdToken();
   if (!token) {
     throw new Error('Sign in again to upload files.');
@@ -48,8 +55,10 @@ export async function uploadExerciseFile(path: string, field: string, file: File
   }
 
   if (!response.ok) {
+    // Cloud Run answers an oversized request itself, with an HTML page.
+    if (response.status === 413 && tooLargeMessage) throw new Error(tooLargeMessage);
     const payload = await response.json().catch(() => null);
-    throw new Error(payload?.error ?? payload?.message ?? response.statusText);
+    throw new Error(payload?.error ?? payload?.message ?? `Upload failed (error ${response.status}). Please try again.`);
   }
 
   return (await response.json()) as AdminExercise;
@@ -57,5 +66,6 @@ export async function uploadExerciseFile(path: string, field: string, file: File
 
 export async function uploadExerciseHowToVideo(exerciseId: string, file: File) {
   validateExerciseVideoFile(file);
-  return uploadExerciseFile(`/api/admin/exercises/${exerciseId}/how-to-video`, 'video', file);
+  const path = `/api/admin/exercises/${exerciseId}/how-to-video`;
+  return uploadExerciseFile(path, 'video', file, videoTooLargeMessage(file.size));
 }

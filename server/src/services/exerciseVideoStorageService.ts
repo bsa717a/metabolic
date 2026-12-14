@@ -3,7 +3,10 @@ import { getFirebaseAdmin } from '../auth/firebaseAdmin.js';
 import { env } from '../config/env.js';
 import { getFirebaseStorageBucket } from '../config/firebaseStorage.js';
 
-const MAX_BYTES = 100 * 1024 * 1024;
+/** Cloud Run refuses requests over 32 MiB, and the multipart wrapping needs some of that. */
+export const MAX_EXERCISE_VIDEO_BYTES = 30 * 1024 * 1024;
+export const VIDEO_TOO_LARGE_ERROR =
+  'Videos must be 30 MB or smaller. Try compressing it (for example, export at 720p) or paste a YouTube or Vimeo link instead.';
 const ALLOWED_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v']);
 
 function extensionFor(mimeType: string, fileName: string) {
@@ -49,8 +52,8 @@ export async function uploadExerciseHowToVideo(
   if (!env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) {
     throw new Error('Video uploads are not configured on the server. Add FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY.');
   }
-  if (buffer.length > MAX_BYTES) {
-    throw new Error('Each video must be 100 MB or smaller.');
+  if (buffer.length > MAX_EXERCISE_VIDEO_BYTES) {
+    throw new Error(VIDEO_TOO_LARGE_ERROR);
   }
   if (!isVideoFile(mimeType, fileName)) {
     throw new Error('Please upload a video file.');

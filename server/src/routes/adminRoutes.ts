@@ -62,7 +62,6 @@ import {
   updateTemplate as updateExerciseTemplate,
   updateTemplateItem
 } from '../services/exerciseTemplateService.js';
-import { uploadExerciseHowToVideo } from '../services/exerciseVideoStorageService.js';
 import {
   addPlanDay,
   createExercisePlan,
@@ -516,31 +515,6 @@ export async function adminRoutes(app: FastifyInstance) {
     } catch (error) {
       request.log.error({ err: error }, 'Failed to update exercise');
       return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to update exercise' });
-    }
-  });
-
-  app.post('/api/admin/exercises/:id/how-to-video', { preHandler: adminOnly }, async (request, reply) => {
-    const { id } = request.params as { id: string };
-
-    try {
-      await prisma.exercise.findUniqueOrThrow({ where: { id } });
-      const upload = await request.file();
-      if (!upload) {
-        return reply.code(400).send({ error: 'Video file is required.' });
-      }
-
-      const buffer = await upload.toBuffer();
-      const howToVideoUrl = await uploadExerciseHowToVideo(
-        id,
-        buffer,
-        upload.mimetype,
-        upload.filename
-      );
-      const exercise = await updateAdminExercise(id, { howToVideoUrl });
-      return serializeAdminExercise(exercise);
-    } catch (error) {
-      request.log.error({ err: error }, 'Failed to upload exercise video');
-      return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to upload exercise video' });
     }
   });
 

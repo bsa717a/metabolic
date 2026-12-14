@@ -121,6 +121,7 @@ function EditExerciseDrawerContent({
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [videoError, setVideoError] = useState('');
   const [createdExerciseId, setCreatedExerciseId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -143,9 +144,9 @@ function EditExerciseDrawerContent({
       }
       setPendingVideoFile(file);
       setPendingPreviewUrl(URL.createObjectURL(file));
-      setError('');
+      setVideoError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to use that video');
+      setVideoError(err instanceof Error ? err.message : 'Unable to use that video');
     }
   }
 
@@ -156,6 +157,7 @@ function EditExerciseDrawerContent({
     setPendingVideoFile(null);
     setPendingPreviewUrl(null);
     setHowToVideoUrl(null);
+    setVideoError('');
   }
 
   const previewVideoUrl = pendingPreviewUrl ?? howToVideoUrl;
@@ -287,7 +289,7 @@ function EditExerciseDrawerContent({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-medium text-app-text">How-to video</p>
-            <p className="text-xs text-app-text-muted">MP4, WebM, or MOV up to 100 MB.</p>
+            <p className="text-xs text-app-text-muted">MP4, MOV or WebM up to 30 MB.</p>
           </div>
           {(previewVideoUrl || pendingVideoFile) && (
             <button
@@ -324,6 +326,11 @@ function EditExerciseDrawerContent({
           />
         </label>
         {pendingVideoFile && <p className="mt-2 text-xs text-app-text-muted">Selected: {pendingVideoFile.name}</p>}
+        {videoError && (
+          <p role="alert" className="mt-2 text-sm text-red-600">
+            {videoError}
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -370,7 +377,11 @@ function EditExerciseDrawerContent({
         </label>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
 
       <div className="flex gap-3 pt-2">
         <Button disabled={saving} onClick={save}>

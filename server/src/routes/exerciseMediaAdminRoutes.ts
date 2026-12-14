@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/requireAuth.js';
 import { requireRole } from '../auth/requireRole.js';
 import { prisma } from '../db/prisma.js';
-import { serializeAdminExercise } from '../services/adminService.js';
+import { serializeAdminExercise, updateAdminExercise } from '../services/adminService.js';
 import {
   deleteExerciseImages,
   deleteExercisePosters,
@@ -14,7 +14,12 @@ import {
   MAX_EXERCISE_IMAGE_BYTES,
   uploadExerciseImage
 } from '../services/exerciseImageStorageService.js';
-import { deleteExerciseHowToVideos } from '../services/exerciseVideoStorageService.js';
+import {
+  deleteExerciseHowToVideos,
+  MAX_EXERCISE_VIDEO_BYTES,
+  uploadExerciseHowToVideo,
+  VIDEO_TOO_LARGE_ERROR
+} from '../services/exerciseVideoStorageService.js';
 import { isPosterUrl } from '../utils/exerciseImageUrl.js';
 import { parseVideoLink } from '../utils/videoLink.js';
 
@@ -24,6 +29,7 @@ const defaultStorage = {
   uploadImage: uploadExerciseImage,
   deleteImages: deleteExerciseImages,
   deletePosters: deleteExercisePosters,
+  uploadVideo: uploadExerciseHowToVideo,
   deleteVideos: deleteExerciseHowToVideos
 };
 
@@ -126,6 +132,26 @@ export function registerExerciseMediaAdminRoutes(
     const { id } = request.params as { id: string };
     if (!(await findExercise(id))) return reply.code(404).send({ error: 'Exercise not found.' });
     return saveMedia(request, id, { imageUrl: null }, () => storage.deleteImages(id));
+  });
+
+  app.post('/api/admin/exercises/:id/how-to-video', { preHandler: adminOnly }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    try {
+      if (!(await findExercise(id))) return reply.code(404).send({ error: 'Exercise not found.' });
+      const upload = await request.file({ limits: { fileSize: MAX_EXERCISE_VIDEO_BYTES } });
+      if (!upload) return reply.code(400).send({ error: 'Video file is required.' });
+
+      const buffer = await upload.toBuffer();
+      const howToVideoUrl = await storage.uploadVideo(id, buffer, upload.mimetype, upload.filename);
+      return serializeAdminExercise(await updateAdminExercise(id, { howToVideoUrl }));
+    } catch (error) {
+      if ((error as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') {
+        return reply.code(400).send({ error: VIDEO_TOO_LARGE_ERROR });
+      }
+      request.log.error({ err: error }, 'Failed to upload exercise video');
+      return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to upload exercise video' });
+    }
   });
 
   app.delete('/api/admin/exercises/:id/how-to-video', { preHandler: adminOnly }, async (request, reply) => {
