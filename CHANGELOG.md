@@ -7,6 +7,14 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.50.1](https://github.com/bsa717a/metabolic/compare/v0.50.0...v0.50.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **log:** move meal chips above the food search on Just Log Today ([50dabf4](https://github.com/bsa717a/metabolic/commit/50dabf45c671d28bf1ae8f8e6014868a562d1776))
+* **log:** move meal chips above the food search on Just Log Today ([e408535](https://github.com/bsa717a/metabolic/commit/e40853558336be20f88a94ca789133c4eecb5fb9))
+
 ## [0.50.0](https://github.com/bsa717a/metabolic/compare/v0.49.0...v0.50.0) (2026-12-12)
 
 
