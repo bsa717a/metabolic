@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.51.0](https://github.com/bsa717a/metabolic/compare/v0.50.2...v0.51.0) (2026-12-14)
+
+
+### Features
+
+* **exercise:** save and show weight history ([457d130](https://github.com/bsa717a/metabolic/commit/457d130c66f3c83c46ef5d8142c18f652a7b1aa4))
+
 ## [0.50.2](https://github.com/bsa717a/metabolic/compare/v0.50.1...v0.50.2) (2026-12-14)
 
 
