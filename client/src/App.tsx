@@ -61,6 +61,7 @@ import { UpgradePage } from './pages/UpgradePage';
 import { StorePage } from './pages/StorePage';
 import { JoinCoachPage } from './pages/JoinCoachPage';
 import { RestartOnboardingPage } from './pages/RestartOnboardingPage';
+import { EntitlementsProvider } from './context/EntitlementsContext';
 import { isAdminRole, isCoachRole } from './utils/roles';
 import { AUTH_ACTION_PATH } from './utils/authAction';
 import { isEmailVerificationRequired } from './utils/emailVerification';
@@ -415,7 +416,14 @@ export default function App() {
           <Route path="nutrition/export" element={<NutritionExportPage />} />
           <Route path="nutrition/shopping-list/export" element={<ShoppingListExportPage />} />
           <Route path="exercise/export" element={<ExerciseExportPage />} />
-          <Route path="exercise/session" element={<WorkoutSessionPage />} />
+          <Route
+            path="exercise/session"
+            element={
+              <EntitlementsProvider user={appUser}>
+                <WorkoutSessionPage />
+              </EntitlementsProvider>
+            }
+          />
           <Route path="progress/export" element={<ProgressExportPage />} />
           <Route element={<AppShell user={appUser} onTutorialComplete={setAppUser} onUserUpdated={setAppUser} />}>
             <Route path="upgrade" element={<UpgradePage user={appUser} onUserUpdated={setAppUser} />} />

@@ -8,6 +8,8 @@ export type RoutineDayExerciseView = {
   key: string;
   name: string;
   exerciseId: string;
+  imageUrl: string | null;
+  howToVideoUrl: string | null;
   sets: number | null;
   reps: string | null;
   speed: string | null;
@@ -51,6 +53,8 @@ function viewFromTemplate(item: ExerciseTemplateItem): RoutineDayExerciseView {
     key: `template:${item.id}`,
     name: item.exercise.name,
     exerciseId: item.exerciseId,
+    imageUrl: item.exercise.imageUrl ?? null,
+    howToVideoUrl: item.exercise.howToVideoUrl ?? null,
     sets: item.sets ?? null,
     reps: item.reps ?? null,
     speed: item.speed ?? null,
@@ -67,6 +71,8 @@ function viewFromExtra(extra: ExerciseRoutineDayExtra): RoutineDayExerciseView {
     key: `extra:${extra.id}`,
     name: extra.exercise.name,
     exerciseId: extra.exerciseId,
+    imageUrl: extra.exercise.imageUrl ?? null,
+    howToVideoUrl: extra.exercise.howToVideoUrl ?? null,
     sets: extra.sets ?? null,
     reps: extra.reps ?? null,
     speed: extra.speed ?? null,

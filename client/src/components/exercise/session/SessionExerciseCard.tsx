@@ -1,7 +1,7 @@
 import { Minus, Pause, Play, Plus, SkipForward } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
-import { ExerciseHowToVideoButton } from '../ExerciseHowToVideoButton';
+import { ExerciseMediaThumbnail } from '../ExerciseMediaThumbnail';
 import { formatPlan } from '../../../utils/exerciseFormat';
 import { type DurationUnit, formatDuration, secondsToInput } from '../../../utils/duration';
 import { repsForSet, repSchemeParts } from '../../../utils/repSchemes';
@@ -136,7 +136,7 @@ export function SessionExerciseCard({
           {meta.bodyPart && (
             <p className="text-sm font-semibold uppercase tracking-wide text-emerald-300">{meta.bodyPart}</p>
           )}
-          <h2 className="mt-1 text-4xl font-bold leading-tight text-white sm:text-5xl">{meta.name}</h2>
+          <h2 className="mt-1 break-words text-4xl font-bold leading-tight text-white sm:text-5xl">{meta.name}</h2>
           <p className="mt-2 text-lg font-medium text-white/70">
             {setBased
               ? [
@@ -155,11 +155,14 @@ export function SessionExerciseCard({
             </div>
           )}
         </div>
-        {meta.howToVideoUrl && (
-          <div className="shrink-0 rounded-xl bg-white/10">
-            <ExerciseHowToVideoButton name={meta.name} videoUrl={meta.howToVideoUrl} variant="primary" />
-          </div>
-        )}
+        <ExerciseMediaThumbnail
+          key={meta.id}
+          variant="session"
+          exerciseId={meta.exerciseId}
+          name={meta.name}
+          imageUrl={meta.imageUrl}
+          howToVideoUrl={meta.howToVideoUrl}
+        />
       </div>
 
       {meta.description && (

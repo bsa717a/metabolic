@@ -254,6 +254,7 @@ export type ExerciseCatalogItem = {
   bodyPart?: string | null;
   description?: string | null;
   howToVideoUrl?: string | null;
+  imageUrl?: string | null;
   defaultSets?: number | null;
   defaultReps?: number | null;
   defaultDurationSeconds?: number | null;
@@ -295,6 +296,7 @@ export type ScheduledExercise = {
     bodyPart?: string | null;
     description?: string | null;
     howToVideoUrl?: string | null;
+    imageUrl?: string | null;
   };
 };
 export type ExerciseLift = {
@@ -416,6 +418,8 @@ export type ExerciseTemplateItem = {
     category?: string | null;
     bodyPart?: string | null;
     description?: string | null;
+    howToVideoUrl?: string | null;
+    imageUrl?: string | null;
   };
 };
 export type ExercisePlanTemplateSummary = {
@@ -466,7 +470,7 @@ export type ExerciseRoutineDayExtra = {
   durationSeconds?: number | null;
   distance?: number | null;
   weight?: number | null;
-  exercise: { id: string; name: string };
+  exercise: { id: string; name: string; howToVideoUrl?: string | null; imageUrl?: string | null };
 };
 
 export type ExerciseRoutineDay = {

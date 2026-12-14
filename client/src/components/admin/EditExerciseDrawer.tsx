@@ -6,11 +6,13 @@ import {
   uploadExerciseHowToVideo,
   validateExerciseVideoFile
 } from '../../services/exerciseVideoStorage';
+import { publishExerciseMedia } from '../../utils/exerciseMedia';
 import { type DurationUnit, inputToSeconds, secondsToInput } from '../../utils/duration';
 import { Button } from '../ui/Button';
 import { Drawer } from '../ui/Drawer';
 import { NumberInput } from '../ui/NumberInput';
 import { DurationField } from '../exercise/DurationField';
+import { ExerciseVideoPlayer } from '../exercise/ExerciseVideoPlayer';
 
 type ExerciseDraft = {
   name: string;
@@ -211,6 +213,7 @@ function EditExerciseDrawerContent({
         updated = await uploadExerciseHowToVideo(updated.id, pendingVideoFile);
       }
 
+      publishExerciseMedia(updated);
       onSaved(updated);
       onClose();
     } catch (err) {
@@ -301,9 +304,9 @@ function EditExerciseDrawerContent({
         </div>
 
         {previewVideoUrl ? (
-          <video controls playsInline className="mb-3 w-full rounded-xl bg-black" src={previewVideoUrl}>
-            Your browser does not support video playback.
-          </video>
+          <div className="mb-3">
+            <ExerciseVideoPlayer name={draft.name} url={previewVideoUrl} />
+          </div>
         ) : (
           <p className="mb-3 text-sm text-app-text-muted">No how-to video uploaded yet.</p>
         )}

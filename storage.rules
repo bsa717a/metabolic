@@ -13,5 +13,9 @@ service firebase.storage {
     match /exercise-videos/{exerciseId}/{fileName} {
       allow read: if request.auth != null;
     }
+
+    match /exercise-images/{exerciseId}/{fileName} {
+      allow read: if request.auth != null;
+    }
   }
 }
