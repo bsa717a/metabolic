@@ -38,6 +38,7 @@ export type SessionExerciseMeta = {
   bodyPart?: string | null;
   description?: string | null;
   howToVideoUrl?: string | null;
+  imageUrl?: string | null;
   sets: number | null;
   reps: string | null;
   speed: string | null;
@@ -129,6 +130,7 @@ export function toMeta(exercise: ScheduledExercise): SessionExerciseMeta {
     bodyPart: exercise.exercise.bodyPart ?? null,
     description: exercise.exercise.description ?? null,
     howToVideoUrl: exercise.exercise.howToVideoUrl ?? null,
+    imageUrl: exercise.exercise.imageUrl ?? null,
     sets: exercise.sets ?? null,
     reps: exercise.reps ?? null,
     speed: exercise.speed ?? null,

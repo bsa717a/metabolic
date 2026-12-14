@@ -119,3 +119,25 @@ describe('SessionExerciseCard last weight', () => {
     expect(html).not.toContain('>History<');
   });
 });
+
+describe('SessionExerciseCard media', () => {
+  it('shows a thumbnail with a play icon when there is a video', () => {
+    const html = render({ name: 'Bench', imageUrl: 'https://media.test/a.jpg', howToVideoUrl: 'https://media.test/a.mp4' });
+    expect(html).toContain('aria-label="Watch how to do Bench"');
+    expect(html).toContain('src="https://media.test/a.jpg"');
+    expect(html).toContain('h-[84px] w-[84px]');
+    expect(html).toContain('exercise-media-play');
+  });
+
+  it('shows a photo without a play icon', () => {
+    const html = render({ name: 'Bench', imageUrl: 'https://media.test/a.jpg' });
+    expect(html).toContain('aria-label="View photo of Bench"');
+    expect(html).not.toContain('exercise-media-play');
+  });
+
+  it('shows nothing without media', () => {
+    const html = render({ name: 'Bench' });
+    expect(html).not.toContain('exercise-media');
+    expect(html).not.toContain('h-[84px]');
+  });
+});

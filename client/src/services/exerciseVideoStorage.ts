@@ -18,11 +18,11 @@ export function validateExerciseVideoFile(file: File) {
   }
 }
 
-async function executeVideoUpload(exerciseId: string, file: File, token: string): Promise<Response> {
+async function postFile(path: string, field: string, file: File, token: string): Promise<Response> {
   const formData = new FormData();
-  formData.append('video', file, file.name);
+  formData.append(field, file, file.name);
 
-  return fetch(`${API_URL}/api/admin/exercises/${exerciseId}/how-to-video`, {
+  return fetch(`${API_URL}${path}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`
@@ -31,20 +31,19 @@ async function executeVideoUpload(exerciseId: string, file: File, token: string)
   });
 }
 
-export async function uploadExerciseHowToVideo(exerciseId: string, file: File) {
-  validateExerciseVideoFile(file);
-
+/** Sends one file to an admin exercise endpoint and returns the updated exercise. */
+export async function uploadExerciseFile(path: string, field: string, file: File) {
   const token = await getIdToken();
   if (!token) {
-    throw new Error('Sign in again to upload videos.');
+    throw new Error('Sign in again to upload files.');
   }
 
-  let response = await executeVideoUpload(exerciseId, file, token);
+  let response = await postFile(path, field, file, token);
 
   if (response.status === 401) {
     const freshToken = await forceTokenRefresh();
     if (freshToken && freshToken !== token) {
-      response = await executeVideoUpload(exerciseId, file, freshToken);
+      response = await postFile(path, field, file, freshToken);
     }
   }
 
@@ -54,4 +53,9 @@ export async function uploadExerciseHowToVideo(exerciseId: string, file: File) {
   }
 
   return (await response.json()) as AdminExercise;
+}
+
+export async function uploadExerciseHowToVideo(exerciseId: string, file: File) {
+  validateExerciseVideoFile(file);
+  return uploadExerciseFile(`/api/admin/exercises/${exerciseId}/how-to-video`, 'video', file);
 }

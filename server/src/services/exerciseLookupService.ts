@@ -10,6 +10,8 @@ export type ExerciseLookupItem =
         category: string | null;
         bodyPart: string | null;
         description: string | null;
+        howToVideoUrl: string | null;
+        imageUrl: string | null;
         defaultSets: number | null;
         defaultReps: number | null;
         defaultDurationSeconds: number | null;
@@ -52,6 +54,8 @@ function serializeCatalogExercise(
     category: exercise.category,
     bodyPart: exercise.bodyPart,
     description: exercise.description,
+    howToVideoUrl: exercise.howToVideoUrl,
+    imageUrl: exercise.imageUrl,
     defaultSets: exercise.defaultSets,
     defaultReps: exercise.defaultReps,
     defaultDurationSeconds: exercise.defaultDurationSeconds,

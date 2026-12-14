@@ -15,6 +15,7 @@ import { foodRoutes } from './routes/foodRoutes.js';
 import { aiRoutes } from './routes/aiRoutes.js';
 import { smsRoutes } from './routes/smsRoutes.js';
 import { adminRoutes } from './routes/adminRoutes.js';
+import { exerciseMediaAdminRoutes } from './routes/exerciseMediaAdminRoutes.js';
 import { mealCardAdminRoutes } from './routes/mealCardAdminRoutes.js';
 import { targetAdminRoutes } from './routes/targetAdminRoutes.js';
 import { onboardingRoutes } from './routes/onboardingRoutes.js';
@@ -80,6 +81,7 @@ async function main() {
   await app.register(aiRoutes);
   await app.register(smsRoutes);
   await app.register(adminRoutes);
+  await app.register(exerciseMediaAdminRoutes);
   await app.register(mealCardAdminRoutes);
   await app.register(targetAdminRoutes);
   await app.register(coachRoutes);

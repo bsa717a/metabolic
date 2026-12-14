@@ -32,6 +32,8 @@ function serializeTemplateItem(item: {
     category: string | null;
     bodyPart: string | null;
     description: string | null;
+    howToVideoUrl: string | null;
+    imageUrl: string | null;
   };
 }) {
   return {
@@ -48,7 +50,9 @@ function serializeTemplateItem(item: {
       name: item.exercise.name,
       category: item.exercise.category,
       bodyPart: item.exercise.bodyPart,
-      description: item.exercise.description
+      description: item.exercise.description,
+      howToVideoUrl: item.exercise.howToVideoUrl,
+      imageUrl: item.exercise.imageUrl
     }
   };
 }

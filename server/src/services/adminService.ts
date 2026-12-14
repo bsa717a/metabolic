@@ -38,6 +38,7 @@ export type AdminExerciseUpdate = {
   bodyPart?: string | null;
   description?: string | null;
   howToVideoUrl?: string | null;
+  imageUrl?: string | null;
   defaultSets?: number | null;
   defaultReps?: number | null;
   defaultDurationSeconds?: number | null;
@@ -143,6 +144,7 @@ export function serializeAdminExercise(exercise: Awaited<ReturnType<typeof listA
     bodyPart: exercise.bodyPart,
     description: exercise.description,
     howToVideoUrl: exercise.howToVideoUrl,
+    imageUrl: exercise.imageUrl,
     defaultSets: exercise.defaultSets,
     defaultReps: exercise.defaultReps,
     defaultDurationSeconds: exercise.defaultDurationSeconds,

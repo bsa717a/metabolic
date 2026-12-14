@@ -36,6 +36,7 @@ import { Button } from '../ui/Button';
 import { NumberInput } from '../ui/NumberInput';
 import { Drawer } from '../ui/Drawer';
 import { DurationChip } from './DurationField';
+import { ExerciseMediaThumbnail } from './ExerciseMediaThumbnail';
 import { InlineWorkoutEditor } from './InlineWorkoutEditor';
 import { RepSchemeSelect } from './RepSchemeSelect';
 import { SpeedSchemeSelect } from './SpeedSchemeSelect';
@@ -297,11 +298,18 @@ function EditableDayExerciseRow({
         <span className="w-4 shrink-0 text-[10px] font-bold tabular-nums text-app-text-muted">
           {index}
         </span>
+        <ExerciseMediaThumbnail
+          exerciseId={item.exerciseId}
+          name={item.name}
+          imageUrl={item.imageUrl}
+          howToVideoUrl={item.howToVideoUrl}
+        />
         <div className="contents">
-          <p className="line-clamp-2 min-w-0 flex-1 basis-16 break-words text-xs font-semibold text-app-text sm:min-w-[6rem]">
+          <p className="min-w-0 flex-1 basis-14 break-words text-xs font-semibold text-app-text sm:min-w-[6rem]">
             {item.name}
           </p>
-          <div className="flex shrink-0 items-center">
+          {/* Stacked on the narrowest phones so the name keeps its place beside the thumbnail. */}
+          <div className="flex shrink-0 items-center max-[359px]:flex-col">
             <button
               type="button"
               aria-label={`Move ${item.name} up`}

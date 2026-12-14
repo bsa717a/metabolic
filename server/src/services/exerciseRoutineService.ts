@@ -36,7 +36,7 @@ const routineDayInclude = {
   exclusions: true,
   extras: {
     orderBy: { sortOrder: 'asc' as const },
-    include: { exercise: { select: { id: true, name: true } } }
+    include: { exercise: { select: { id: true, name: true, howToVideoUrl: true, imageUrl: true } } }
   }
 } satisfies Prisma.ExerciseRoutineDayInclude;
 
@@ -94,7 +94,7 @@ function serializeExtra(extra: {
   durationSeconds: number | null;
   distance: unknown;
   weight: unknown;
-  exercise: { id: string; name: string };
+  exercise: { id: string; name: string; howToVideoUrl: string | null; imageUrl: string | null };
 }) {
   return {
     id: extra.id,
@@ -106,7 +106,12 @@ function serializeExtra(extra: {
     durationSeconds: extra.durationSeconds,
     distance: extra.distance == null ? null : Number(extra.distance),
     weight: extra.weight == null ? null : Number(extra.weight),
-    exercise: { id: extra.exercise.id, name: extra.exercise.name }
+    exercise: {
+      id: extra.exercise.id,
+      name: extra.exercise.name,
+      howToVideoUrl: extra.exercise.howToVideoUrl,
+      imageUrl: extra.exercise.imageUrl
+    }
   };
 }
 

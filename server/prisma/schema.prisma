@@ -806,6 +806,7 @@ model Exercise {
   bodyPart String?
   description String?
   howToVideoUrl String?
+  imageUrl String?
   defaultSets Int?
   defaultReps Int?
   defaultDurationSeconds Int?
