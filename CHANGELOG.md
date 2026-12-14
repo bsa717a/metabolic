@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.53.1](https://github.com/bsa717a/metabolic/compare/v0.53.0...v0.53.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **exercise:** cap exercise video uploads at 30 MB to fit Cloud Run ([#439](https://github.com/bsa717a/metabolic/issues/439)) ([5e2429e](https://github.com/bsa717a/metabolic/commit/5e2429e149e96d412686954697bdbfe55e2b60c5))
+
 ## [0.53.0](https://github.com/bsa717a/metabolic/compare/v0.52.0...v0.53.0) (2026-12-14)
 
 
