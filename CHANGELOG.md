@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.53.0](https://github.com/bsa717a/metabolic/compare/v0.52.0...v0.53.0) (2026-12-14)
+
+
+### Features
+
+* **exercise:** GIF and video demos with real thumbnails, motion-first edit panel ([#437](https://github.com/bsa717a/metabolic/issues/437)) ([d4a74f3](https://github.com/bsa717a/metabolic/commit/d4a74f3f04b3df28addebb1f7512fb00273da7f6))
+
 ## [0.52.0](https://github.com/bsa717a/metabolic/compare/v0.51.1...v0.52.0) (2026-12-14)
 
 
