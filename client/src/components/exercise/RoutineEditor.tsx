@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Minus, Plus, Search, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, GripVertical, Minus, Plus, Search, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type {
   ExerciseCatalogItem,
@@ -23,7 +23,13 @@ import {
   weekAssignmentsEqual,
   weekAssignmentsNeedSave
 } from '../../utils/planApplyRace';
-import { type RoutineDayExerciseView, visibleRoutineDayExercises } from '../../utils/routineDayEdits';
+import {
+  dragTargetIndex,
+  mergeExerciseOrder,
+  moveExerciseKey,
+  type RoutineDayExerciseView,
+  visibleRoutineDayExercises
+} from '../../utils/routineDayEdits';
 import { sharedField } from '../../utils/sharedPrescription';
 import { WEEKDAY_LABELS, type WeekdayIndex } from '../../utils/weekdayPattern';
 import { Button } from '../ui/Button';
@@ -170,12 +176,31 @@ function EditableDayExerciseRow({
   index,
   item,
   disabled,
+  reorderDisabled,
+  isFirst,
+  isLast,
+  dragging,
+  listDragging,
+  visualOrder,
+  setRowRef,
+  onReorderPointerDown,
+  onMove,
   onPatch,
   onRemove
 }: {
   index: number;
   item: RoutineDayExerciseView;
   disabled?: boolean;
+  reorderDisabled?: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  dragging: boolean;
+  listDragging: boolean;
+  /** Position while a drag is in progress. Rows stay put in the DOM so the touch is not lost. */
+  visualOrder?: number;
+  setRowRef: (node: HTMLLIElement | null) => void;
+  onReorderPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onMove: (offset: -1 | 1) => void;
   onPatch: (patch: {
     sets?: number | null;
     reps?: string | null;
@@ -238,8 +263,27 @@ function EditableDayExerciseRow({
   }
 
   return (
-    <li className="rounded-xl border border-app-border bg-app-surface px-2.5 py-2">
-      <div className="flex items-center gap-2">
+    <li
+      ref={setRowRef}
+      style={visualOrder == null ? undefined : { order: visualOrder }}
+      className={`rounded-xl border bg-app-surface py-2 pl-1 pr-2.5 ${
+        dragging ? 'border-brand-green ring-2 ring-brand-green/25' : 'border-app-border'
+      } ${listDragging ? 'select-none' : ''}`}
+    >
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+        {/* Pointer only. The move buttons are the keyboard and screen reader path. */}
+        <div
+          aria-hidden
+          title="Drag to reorder"
+          className={`flex shrink-0 touch-none select-none items-center self-stretch rounded-lg px-1 py-1.5 text-app-text-muted ${
+            reorderDisabled
+              ? 'opacity-40'
+              : 'cursor-grab hover:bg-app-muted hover:text-app-text active:cursor-grabbing'
+          }`}
+          onPointerDown={reorderDisabled ? undefined : onReorderPointerDown}
+        >
+          <GripVertical size={18} />
+        </div>
         <button
           type="button"
           aria-label={`Remove ${item.name}`}
@@ -253,11 +297,31 @@ function EditableDayExerciseRow({
         <span className="w-4 shrink-0 text-[10px] font-bold tabular-nums text-app-text-muted">
           {index}
         </span>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-          <p className="min-w-[6rem] flex-1 truncate text-xs font-semibold text-app-text">
+        <div className="contents">
+          <p className="line-clamp-2 min-w-0 flex-1 basis-16 break-words text-xs font-semibold text-app-text sm:min-w-[6rem]">
             {item.name}
           </p>
-          <div className="flex shrink-0 flex-wrap items-center gap-1">
+          <div className="flex shrink-0 items-center">
+            <button
+              type="button"
+              aria-label={`Move ${item.name} up`}
+              disabled={reorderDisabled || isFirst}
+              onClick={() => onMove(-1)}
+              className="grid h-8 w-8 place-items-center rounded-full text-app-text-muted transition hover:bg-app-muted hover:text-app-text disabled:opacity-30"
+            >
+              <ArrowUp className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Move ${item.name} down`}
+              disabled={reorderDisabled || isLast}
+              onClick={() => onMove(1)}
+              className="grid h-8 w-8 place-items-center rounded-full text-app-text-muted transition hover:bg-app-muted hover:text-app-text disabled:opacity-30"
+            >
+              <ArrowDown className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <PrescriptionNumberChip
               label="sets"
               value={sets}
@@ -460,6 +524,7 @@ function WeekdayAssignmentRow({
   itemOverrides,
   excludedTemplateItemIds,
   extras,
+  exerciseOrder,
   label,
   isDropTarget,
   awaitingAssign,
@@ -476,6 +541,7 @@ function WeekdayAssignmentRow({
   itemOverrides: ExerciseRoutineDayItemOverride[];
   excludedTemplateItemIds: string[];
   extras: ExerciseRoutineDayExtra[];
+  exerciseOrder: string[] | null;
   label: string;
   isDropTarget: boolean;
   awaitingAssign: boolean;
@@ -497,6 +563,14 @@ function WeekdayAssignmentRow({
   const [query, setQuery] = useState('');
   const [hideGym, setHideGym] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Order shown before the server confirms it. Null once saved or reverted. */
+  const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [drag, setDrag] = useState<{ key: string; pointerId: number; order: string[] } | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLLIElement>());
+  const wantedOrderRef = useRef<string[] | null>(null);
+  /** Prescription saves still running. A reorder waits for them so both do not rebuild the day at once. */
+  const patchInFlightRef = useRef<Promise<unknown>>(Promise.resolve());
   const editsMatch = (templateId ?? null) === (savedTemplateId ?? null);
   const { items, loading, loadError } = useRoutineExercisePreview(templateId, Boolean(templateId), clientId);
   const templateReady = !templateId || (!loading && items != null);
@@ -507,10 +581,20 @@ function WeekdayAssignmentRow({
             templateItems: items,
             excludedTemplateItemIds: editsMatch ? excludedTemplateItemIds : [],
             itemOverrides: editsMatch ? itemOverrides : [],
-            extras: editsMatch ? extras : []
+            extras: editsMatch ? extras : [],
+            exerciseOrder: pendingOrder ?? (editsMatch ? exerciseOrder : null)
           })
         : [],
-    [templateReady, items, editsMatch, excludedTemplateItemIds, itemOverrides, extras]
+    [
+      templateReady,
+      items,
+      editsMatch,
+      excludedTemplateItemIds,
+      itemOverrides,
+      extras,
+      exerciseOrder,
+      pendingOrder
+    ]
   );
   const onDayExerciseIds = useMemo(
     () => new Set(visibleItems.map((item) => item.exerciseId)),
@@ -641,8 +725,117 @@ function WeekdayAssignmentRow({
     }
   }
 
+  async function saveOrder(nextKeys: string[]) {
+    // Tapping a button does not always blur a field on iOS. Save what was typed first.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement && focused.closest(`[data-routine-weekday="${weekday}"]`)) {
+      focused.blur();
+    }
+    setPatchError('');
+    setPendingOrder(nextKeys);
+    const alreadySaving = wantedOrderRef.current != null;
+    wantedOrderRef.current = nextKeys;
+    // Quick repeat taps: the save already running picks up the newest order when it finishes.
+    if (alreadySaving) return;
+
+    setSavingOrder(true);
+    let saved = false;
+    try {
+      await patchInFlightRef.current;
+      await onEnsureSaved();
+      let undoSnapshot: ExercisePlanUndoSnapshot | undefined;
+      let sent: string[];
+      do {
+        sent = wantedOrderRef.current;
+        const result = await api<{ day: ExerciseRoutineDay; undoSnapshot?: ExercisePlanUndoSnapshot }>(
+          endpoints.reorderRoutineDayExercises(weekday),
+          { method: 'POST', body: JSON.stringify({ orderedKeys: sent }) }
+        );
+        saved = true;
+        // Undo goes back to before the first move in this run.
+        undoSnapshot ??= result.undoSnapshot;
+        onDayUpdated(result.day, undoSnapshot);
+      } while (wantedOrderRef.current !== sent);
+    } catch (err) {
+      setPatchError(err instanceof Error ? err.message : 'Unable to reorder exercises');
+    } finally {
+      wantedOrderRef.current = null;
+      setPendingOrder(null);
+      setSavingOrder(false);
+    }
+    if (!saved) return;
+    try {
+      await onApplied?.();
+    } catch (err) {
+      setPatchError(err instanceof Error ? err.message : 'Unable to refresh exercises');
+    }
+  }
+
+  function handleMove(key: string, offset: -1 | 1) {
+    const keys = visibleItems.map((item) => item.key);
+    const next = moveExerciseKey(keys, key, keys.indexOf(key) + offset);
+    if (next !== keys) void saveOrder(next);
+  }
+
+  function handleReorderPointerDown(key: string, event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || drag) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ key, pointerId: event.pointerId, order: visibleItems.map((item) => item.key) });
+  }
+
+  const dragPointerId = drag?.pointerId ?? null;
+  const dragHandlersRef = useRef<{ move: (clientY: number) => void; drop: (clientY: number) => void } | null>(
+    null
+  );
+  useLayoutEffect(() => {
+    if (!drag) return;
+    function orderAt(current: { key: string; order: string[] }, clientY: number) {
+      const otherRows = current.order
+        .filter((key) => key !== current.key)
+        .map((key) => rowRefs.current.get(key)?.getBoundingClientRect())
+        .filter((rect): rect is DOMRect => rect != null);
+      return moveExerciseKey(current.order, current.key, dragTargetIndex(clientY, otherRows));
+    }
+    dragHandlersRef.current = {
+      move(clientY) {
+        const order = orderAt(drag, clientY);
+        if (order !== drag.order) setDrag({ ...drag, order });
+      },
+      drop(clientY) {
+        setDrag(null);
+        const keys = visibleItems.map((item) => item.key);
+        const next = mergeExerciseOrder(keys, orderAt(drag, clientY));
+        if (next.some((key, index) => key !== keys[index])) void saveOrder(next);
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (dragPointerId == null) return;
+    function handlePointerMove(event: PointerEvent) {
+      if (event.pointerId === dragPointerId) dragHandlersRef.current?.move(event.clientY);
+    }
+    function handlePointerUp(event: PointerEvent) {
+      if (event.pointerId === dragPointerId) dragHandlersRef.current?.drop(event.clientY);
+    }
+    // The system took the gesture over (a call, a notification pull), so put the row back.
+    function handlePointerCancel(event: PointerEvent) {
+      if (event.pointerId === dragPointerId) setDrag(null);
+    }
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [dragPointerId]);
+
   const emphasized = label !== 'Rest';
-  const busy = applyingAll || removingKey != null || addingId != null;
+  const editing = applyingAll || removingKey != null || addingId != null;
+  const busy = editing || savingOrder;
 
   return (
     <div
@@ -697,7 +890,9 @@ function WeekdayAssignmentRow({
           <DayTitlePrescription
             items={visibleItems}
             disabled={busy || Boolean(loadError) || !templateReady || visibleItems.length === 0}
-            onApply={(patch) => void handleApplyAll(patch)}
+            onApply={(patch) => {
+              patchInFlightRef.current = Promise.all([patchInFlightRef.current, handleApplyAll(patch)]);
+            }}
           />
         )}
       </div>
@@ -709,17 +904,37 @@ function WeekdayAssignmentRow({
             <p className="text-xs text-app-text-muted">Rest day. Search below to add an exercise.</p>
           )}
           {templateReady && visibleItems.length > 0 && (
-            <ul className="space-y-1.5">
-              {visibleItems.map((item, index) => (
-                <EditableDayExerciseRow
-                  key={item.key}
-                  index={index + 1}
-                  item={item}
-                  disabled={busy}
-                  onPatch={(patch) => void handlePatch(item, patch)}
-                  onRemove={() => void handleRemove(item)}
-                />
-              ))}
+            <ul className="flex flex-col gap-1.5">
+              {visibleItems.map((item, index) => {
+                const position = drag ? drag.order.indexOf(item.key) : index;
+                return (
+                  <EditableDayExerciseRow
+                    key={item.key}
+                    index={position + 1}
+                    item={item}
+                    disabled={busy}
+                    reorderDisabled={editing || visibleItems.length < 2}
+                    isFirst={position === 0}
+                    isLast={position === visibleItems.length - 1}
+                    dragging={drag?.key === item.key}
+                    listDragging={drag != null}
+                    visualOrder={drag ? position : undefined}
+                    setRowRef={(node) => {
+                      if (node) rowRefs.current.set(item.key, node);
+                      else rowRefs.current.delete(item.key);
+                    }}
+                    onReorderPointerDown={(event) => handleReorderPointerDown(item.key, event)}
+                    onMove={(offset) => handleMove(item.key, offset)}
+                    onPatch={(patch) => {
+                      patchInFlightRef.current = Promise.all([
+                        patchInFlightRef.current,
+                        handlePatch(item, patch)
+                      ]);
+                    }}
+                    onRemove={() => void handleRemove(item)}
+                  />
+                );
+              })}
             </ul>
           )}
           {templateReady && (
@@ -1635,8 +1850,8 @@ export function RoutineEditorContent({
           <h3 className="text-sm font-semibold text-app-text">Weekly routine</h3>
           <p className="text-sm text-app-text-muted">
             Choose an exercise plan to pre-fill the week (first routine → Mon, next → Tue, and so on).
-            Open a day to take an exercise off that weekday, or search at the bottom to add one. Those
-            changes stay on your routine. Drag days to swap them, or drag from the work area / Rest to
+            Open a day to reorder its exercises, take one off that weekday, or search at the bottom to add
+            one. Those changes stay on your routine. Drag days to swap them, or drag from the work area / Rest to
             replace a day. Set sets, reps, and speed on a day title to apply them to every exercise that
             day. Your schedule repeats every week and fills in upcoming days automatically.
           </p>
@@ -1688,6 +1903,7 @@ export function RoutineEditorContent({
                           editsMatch ? (savedDay?.excludedTemplateItemIds ?? []) : []
                         }
                         extras={editsMatch ? (savedDay?.extras ?? []) : []}
+                        exerciseOrder={editsMatch ? (savedDay?.exerciseOrder ?? null) : null}
                         label={assignmentLabel(day.templateId, workouts, addedCount)}
                         isDropTarget={dragOverWeekday === day.weekday}
                         awaitingAssign={selectedPaletteValue != null && draggingValue == null}

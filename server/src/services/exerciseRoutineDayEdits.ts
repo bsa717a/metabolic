@@ -64,12 +64,40 @@ function applyOverride(
   };
 }
 
-/** Template items still on this weekday, then exercises added only on this user's routine. */
+/** Stable key for an exercise on a weekday. Matches the keys the client sends when reordering. */
+export function routineExerciseKey(row: { templateItemId: string | null; extraId: string | null }): string {
+  return row.templateItemId != null ? `template:${row.templateItemId}` : `extra:${row.extraId}`;
+}
+
+/** Reads the stored order column. Anything that is not a list of keys counts as no saved order. */
+export function parseExerciseOrder(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const keys = value.filter((entry): entry is string => typeof entry === 'string');
+  return keys.length ? keys : null;
+}
+
+/**
+ * Puts the day's keys in the saved order. Saved keys no longer on the day are
+ * dropped, and exercises missing from the saved order go last in default order.
+ */
+export function mergeExerciseOrder(defaultKeys: string[], savedOrder: string[] | null | undefined): string[] {
+  if (!savedOrder?.length) return defaultKeys;
+  const onDay = new Set(defaultKeys);
+  const merged = new Set(savedOrder.filter((key) => onDay.has(key)));
+  for (const key of defaultKeys) merged.add(key);
+  return [...merged];
+}
+
+/**
+ * Template items still on this weekday, then exercises added only on this user's
+ * routine, unless the weekday has its own saved order.
+ */
 export function composeRoutineDayExercises(input: {
   templateItems: RoutineTemplateItemSnapshot[];
   excludedTemplateItemIds: Iterable<string>;
   overridesByTemplateItemId?: Map<string, TemplateItemPrescriptionOverride>;
   extras: RoutineExtraSnapshot[];
+  exerciseOrder?: string[] | null;
 }): ComposedRoutineExercise[] {
   const excluded = new Set(input.excludedTemplateItemIds);
   const fromTemplate = [...input.templateItems]
@@ -98,7 +126,14 @@ export function composeRoutineDayExercises(input: {
     extraId: extra.id
   }));
 
-  return [...templateRows, ...extraRows];
+  const rows = [...templateRows, ...extraRows];
+  if (!input.exerciseOrder?.length) return rows;
+
+  const byKey = new Map(rows.map((row) => [routineExerciseKey(row), row]));
+  return mergeExerciseOrder([...byKey.keys()], input.exerciseOrder).map((key, index) => ({
+    ...byKey.get(key)!,
+    sortOrder: index
+  }));
 }
 
 /** True when this removal leaves the weekday with no exercises, so the day becomes rest. */

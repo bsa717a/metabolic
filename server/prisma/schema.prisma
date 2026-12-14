@@ -1144,6 +1144,9 @@ model ExerciseRoutineDay {
   weekday Int
   /// Null means rest when this day has no added exercises.
   templateId String?
+  /// Custom exercise order for this weekday: ["template:<templateItemId>", "extra:<extraId>", ...].
+  /// Null means plan order, then added exercises.
+  exerciseOrder Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   routine ExerciseRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)

@@ -15,6 +15,7 @@ export function exercisePlanApi(clientId?: string) {
         `/api/exercise-routine/days/${weekday}/items/${encodeURIComponent(templateItemId)}`,
       addRoutineDayExercise: (weekday: number) => `/api/exercise-routine/days/${weekday}/exercises`,
       removeRoutineDayExercise: (weekday: number) => `/api/exercise-routine/days/${weekday}/exercises/remove`,
+      reorderRoutineDayExercises: (weekday: number) => `/api/exercise-routine/days/${weekday}/exercises/reorder`,
       routineDayExtra: (weekday: number, extraId: string) =>
         `/api/exercise-routine/days/${weekday}/extras/${encodeURIComponent(extraId)}`
     };
@@ -36,6 +37,7 @@ export function exercisePlanApi(clientId?: string) {
       `${base}/exercise-routine/days/${weekday}/items/${encodeURIComponent(templateItemId)}`,
     addRoutineDayExercise: (weekday: number) => `${base}/exercise-routine/days/${weekday}/exercises`,
     removeRoutineDayExercise: (weekday: number) => `${base}/exercise-routine/days/${weekday}/exercises/remove`,
+    reorderRoutineDayExercises: (weekday: number) => `${base}/exercise-routine/days/${weekday}/exercises/reorder`,
     routineDayExtra: (weekday: number, extraId: string) =>
       `${base}/exercise-routine/days/${weekday}/extras/${encodeURIComponent(extraId)}`
   };

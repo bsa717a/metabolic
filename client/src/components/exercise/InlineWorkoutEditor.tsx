@@ -37,7 +37,9 @@ function rowTargetId(clientY: number, orderedIds: string[], rowRefs: Map<string,
     const el = rowRefs.get(id);
     if (!el) continue;
     const rect = el.getBoundingClientRect();
-    if (clientY >= rect.top && clientY <= rect.bottom) return id;
+    // Above the first row, or in the gap before this one. A gap is not a drop target.
+    if (clientY < rect.top) return id === orderedIds[0] ? id : null;
+    if (clientY <= rect.bottom) return id;
   }
   return orderedIds[orderedIds.length - 1] ?? null;
 }
