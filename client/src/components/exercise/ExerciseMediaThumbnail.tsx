@@ -1,15 +1,17 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { Maximize2, Pencil } from 'lucide-react';
 import { useEntitlements } from '../../context/EntitlementsContext';
-import { exerciseThumbnailUrl, useExerciseMedia } from '../../utils/exerciseMedia';
+import { useNearViewport } from '../../hooks/useNearViewport';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
+import { useExerciseMedia, useExerciseThumbnail } from '../../utils/exerciseMedia';
 import { isAdminRole } from '../../utils/roles';
 import { ExerciseMediaLightbox } from './ExerciseMediaLightbox';
 import { ExerciseMediaSheet } from './ExerciseMediaSheet';
 import { ExerciseThumbnailArt } from './ExerciseThumbnailArt';
 
 /**
- * Photo and how-to video for one catalog exercise. Opens a bigger view for everyone.
+ * Demo GIF or video for one catalog exercise. Opens a bigger view for everyone.
  * Admins can also change the media, which changes it for every user.
  */
 export function ExerciseMediaThumbnail({
@@ -34,33 +36,45 @@ export function ExerciseMediaThumbnail({
 
   const row = variant === 'row';
   const hasMedia = Boolean(media.imageUrl || media.howToVideoUrl);
-  const hasPicture = exerciseThumbnailUrl(media) != null;
+  // A long list would otherwise animate and download everything at once.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visible = useNearViewport(rootRef, row);
+  const thumbnail = useExerciseThumbnail(media, visible);
+  const reducedMotion = usePrefersReducedMotion();
   const frameClass = clsx(
     'relative block overflow-hidden border',
     row
       ? 'h-11 w-11 rounded-[10px] bg-app-muted text-app-text-muted'
       : 'h-[84px] w-[84px] rounded-2xl bg-white/10 text-white/70',
-    row ? (hasPicture ? 'border-app-border' : 'border-dashed border-app-text-muted/50') : 'border-white/20'
+    row ? (thumbnail ? 'border-app-border' : 'border-dashed border-app-text-muted/50') : 'border-white/20'
   );
   const art = (
-    <ExerciseThumbnailArt media={media} failedUrl={failedUrl} onFail={setFailedUrl} size={row ? 'sm' : 'lg'} />
+    <ExerciseThumbnailArt
+      thumbnail={thumbnail}
+      hasVideo={Boolean(media.howToVideoUrl)}
+      failedUrl={failedUrl}
+      onFail={setFailedUrl}
+      size={row ? 'sm' : 'lg'}
+      visible={visible}
+      still={row && reducedMotion}
+    />
   );
 
-  // The sheet stays open after its last photo or video is removed.
+  // The sheet stays open after its last GIF or video is removed.
   if (!row && !hasMedia && view !== 'edit') return null;
 
   return (
     // Rows can be dragged to reorder. Presses here only open the media.
-    <div className="relative shrink-0" onPointerDown={(event) => event.stopPropagation()}>
+    <div ref={rootRef} className="relative shrink-0" onPointerDown={(event) => event.stopPropagation()}>
       {hasMedia || canEdit ? (
         <button
           type="button"
           aria-label={
             !hasMedia
-              ? `Add a photo or video for ${name}`
+              ? `Add a demo for ${name}`
               : media.howToVideoUrl
                 ? `Watch how to do ${name}`
-                : `View photo of ${name}`
+                : `View demo of ${name}`
           }
           aria-haspopup="dialog"
           className={frameClass}
@@ -81,7 +95,7 @@ export function ExerciseMediaThumbnail({
       {row && canEdit && (
         <button
           type="button"
-          aria-label={`Edit photo and video for ${name}`}
+          aria-label={`Edit demo for ${name}`}
           aria-haspopup="dialog"
           className="absolute -left-1.5 -top-1.5 grid h-7 w-7 place-items-center"
           onClick={() => setView('edit')}

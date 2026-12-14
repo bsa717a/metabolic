@@ -1,32 +1,58 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { setTransientAudioSession } from '../../utils/sessionCues';
+import { videoFrameUrl } from '../../utils/exerciseMedia';
 import { parseVideoLink } from '../../utils/videoLink';
+
+async function playWithSound(video: HTMLVideoElement) {
+  try {
+    await video.play();
+  } catch (error) {
+    // Closing the player also ends up here, with an AbortError.
+    if ((error as DOMException).name !== 'NotAllowedError') return;
+    video.muted = true;
+    // Still refused, for example in low power mode: the controls are there.
+    await video.play().catch(() => {});
+  }
+}
 
 /** Plays an uploaded how-to video, or a YouTube or Vimeo link in its own player. */
 export function ExerciseVideoPlayer({
   name,
   url,
-  autoPlay = false
+  poster,
+  autoPlay
 }: {
   name: string;
   url: string;
-  /** Uploaded videos only. Starts muted, as browsers require. */
-  autoPlay?: boolean;
+  /** Still to show until an uploaded video plays. */
+  poster?: string;
+  /** Uploaded videos only. `sound` falls back to muted when the browser refuses to start with sound. */
+  autoPlay?: 'muted' | 'sound';
 }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
   useEffect(() => {
     setTransientAudioSession();
   }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (autoPlay !== 'sound' || !video) return;
+    void playWithSound(video);
+  }, [autoPlay, url]);
 
   const link = parseVideoLink(url);
   if (!link) {
     return (
       <video
+        ref={videoRef}
         controls
         playsInline
-        autoPlay={autoPlay}
-        muted={autoPlay}
+        autoPlay={autoPlay === 'muted'}
+        muted={autoPlay === 'muted' || undefined}
+        poster={poster}
         className="max-h-[70dvh] w-full rounded-xl bg-black"
-        src={url}
+        src={poster ? url : videoFrameUrl(url)}
       >
         Your browser does not support video playback.
       </video>

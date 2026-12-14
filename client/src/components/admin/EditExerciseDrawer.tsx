@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react';
 import type { AdminExercise } from '../../types';
 import { EXERCISE_BODY_PARTS, EXERCISE_CATEGORIES } from '../../types';
 import { api } from '../../services/api';
-import {
-  uploadExerciseHowToVideo,
-  validateExerciseVideoFile
-} from '../../services/exerciseVideoStorage';
+import { uploadExerciseVideo } from '../../services/exerciseMediaApi';
+import { validateExerciseVideoFile } from '../../services/exerciseVideoStorage';
 import { publishExerciseMedia } from '../../utils/exerciseMedia';
 import { type DurationUnit, inputToSeconds, secondsToInput } from '../../utils/duration';
 import { Button } from '../ui/Button';
@@ -210,7 +208,7 @@ function EditExerciseDrawerContent({
       }
 
       if (pendingVideoFile) {
-        updated = await uploadExerciseHowToVideo(updated.id, pendingVideoFile);
+        updated = await uploadExerciseVideo(updated.id, pendingVideoFile);
       }
 
       publishExerciseMedia(updated);

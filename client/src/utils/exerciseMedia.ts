@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import { isGifUrl, isPosterUrl } from './exerciseImageUrl';
 import { parseVideoLink } from './videoLink';
+import { useVimeoThumbnail } from './vimeoThumbnail';
 
 export type ExerciseMedia = { imageUrl: string | null; howToVideoUrl: string | null };
 type MediaFields = { imageUrl?: string | null; howToVideoUrl?: string | null };
@@ -34,7 +36,29 @@ export function useExerciseMedia(exerciseId: string | null | undefined, fetched:
   return latest ?? { imageUrl: fetched.imageUrl ?? null, howToVideoUrl: fetched.howToVideoUrl ?? null };
 }
 
-/** The exercise photo, or a still from its YouTube video. */
-export function exerciseThumbnailUrl(media: ExerciseMedia): string | null {
-  return media.imageUrl ?? parseVideoLink(media.howToVideoUrl)?.thumbnailUrl ?? null;
+/** The GIF or photo to show on its own. A poster is only the cover of its video. */
+export function exerciseDemoImage(media: ExerciseMedia): string | null {
+  return media.howToVideoUrl && isPosterUrl(media.imageUrl) ? null : media.imageUrl;
+}
+
+/** Makes a paused video show its first frame. Phones show nothing until a time is asked for. */
+export function videoFrameUrl(url: string) {
+  return url.includes('#') ? url : `${url}#t=0.1`;
+}
+
+export type ExerciseThumbnail = { kind: 'gif' | 'image' | 'video'; url: string };
+
+/** What stands for the exercise in a thumbnail: its image, a still from its link, or its video's first frame. */
+export function exerciseThumbnail(media: ExerciseMedia, vimeoStill: string | null = null): ExerciseThumbnail | null {
+  if (media.imageUrl) return { kind: isGifUrl(media.imageUrl) ? 'gif' : 'image', url: media.imageUrl };
+  if (!media.howToVideoUrl) return null;
+  const link = parseVideoLink(media.howToVideoUrl);
+  if (!link) return { kind: 'video', url: videoFrameUrl(media.howToVideoUrl) };
+  const still = link.thumbnailUrl ?? vimeoStill;
+  return still ? { kind: 'image', url: still } : null;
+}
+
+/** `visible` holds back the request for a Vimeo still until the thumbnail is on screen. */
+export function useExerciseThumbnail(media: ExerciseMedia, visible = true) {
+  return exerciseThumbnail(media, useVimeoThumbnail(media.imageUrl ? null : media.howToVideoUrl, visible));
 }

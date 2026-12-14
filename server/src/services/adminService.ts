@@ -1,6 +1,8 @@
 import { FoodSource, PlanTier, Role, SubscriptionSource, SubscriptionStatus, UserStatus, Visibility, CoachRelationshipStatus } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
+import { isPosterUrl } from '../utils/exerciseImageUrl.js';
 import { normalizePhone } from '../utils/phone.js';
+import { deleteExercisePosters } from './exerciseImageStorageService.js';
 import { deleteExerciseHowToVideos } from './exerciseVideoStorageService.js';
 import { isEmailConfigured, sendWelcomeEmail } from './emailService.js';
 import { serializeAdminUserExtended } from './userSerialization.js';
@@ -254,7 +256,20 @@ export async function updateAdminExercise(id: string, data: AdminExerciseUpdate)
   if (data.howToVideoUrl === null) {
     await deleteExerciseHowToVideos(id);
   }
-  return prisma.exercise.update({ where: { id }, data });
+  if (data.howToVideoUrl === undefined) return prisma.exercise.update({ where: { id }, data });
+
+  // A poster shows the old video, so it goes when the video changes. Images an admin chose stay.
+  const current = await prisma.exercise.findUnique({ where: { id }, select: { imageUrl: true, howToVideoUrl: true } });
+  const stalePoster = isPosterUrl(current?.imageUrl) && current?.howToVideoUrl !== data.howToVideoUrl;
+  const exercise = await prisma.exercise.update({
+    where: { id },
+    data: stalePoster ? { ...data, imageUrl: null } : data
+  });
+  if (stalePoster) {
+    // Best effort: a leftover file is harmless.
+    await deleteExercisePosters(id).catch((error) => console.warn('Failed to remove old exercise posters', id, error));
+  }
+  return exercise;
 }
 
 export async function createAdminExercise(data: AdminExerciseCreate) {
