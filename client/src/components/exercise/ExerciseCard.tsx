@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, CircleX, Pencil } from 'lucide-react';
 import type { ScheduledExercise } from '../../types';
 import { api, isFuture } from '../../services/api';
 import { formatPlan } from '../../utils/exerciseFormat';
 import { Badge } from '../ui/Badge';
+import { ExerciseHistoryModal } from './ExerciseHistoryModal';
 import { ExerciseHowToVideoButton } from './ExerciseHowToVideoButton';
 
 function ExerciseNotes({
@@ -141,18 +142,39 @@ function ExerciseActions({
   );
 }
 
+function ExerciseHistoryLink({ exerciseId, name }: { exerciseId: string; name: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`Weight history for ${name}`}
+        className="-mb-2 min-h-11 min-w-11 text-left text-sm font-semibold text-slate-500 transition hover:text-slate-900"
+        onClick={() => setOpen(true)}
+      >
+        History
+      </button>
+      {open && <ExerciseHistoryModal exerciseId={exerciseId} name={name} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 export function ExerciseCard({
   item,
   selectedDate,
   onChange,
   onEdit,
-  embedded = false
+  embedded = false,
+  showHistory = false
 }: {
   item: ScheduledExercise;
   selectedDate: string;
   onChange: () => void | Promise<void>;
   onEdit: () => void;
   embedded?: boolean;
+  /** Opens the signed-in user's own weights, so leave it off when a coach views a client. */
+  showHistory?: boolean;
 }) {
   const future = isFuture(selectedDate);
   const isPlanned = item.status === 'PLANNED';
@@ -162,6 +184,10 @@ export function ExerciseCard({
   const canComplete = !future && isPlanned;
   const canUnskip = !future && isSkipped;
   const planText = formatPlan(item);
+  const historyLink =
+    showHistory && item.exerciseId && item.sets ? (
+      <ExerciseHistoryLink exerciseId={item.exerciseId} name={item.exercise.name} />
+    ) : null;
 
   async function markDone() {
     await api(`/api/scheduled-exercises/${item.id}/mark-done`, { method: 'POST' });
@@ -214,6 +240,7 @@ export function ExerciseCard({
             completed={isDone}
             skipped={isSkipped}
           />
+          {historyLink}
         </div>
         <ExerciseActions
           canComplete={false}
@@ -251,6 +278,7 @@ export function ExerciseCard({
           <p className="text-sm text-slate-500 sm:min-w-0">{planText}</p>
         </div>
         <ExerciseNotes description={item.exercise.description} />
+        {historyLink}
       </div>
       <ExerciseActions
         canComplete={canComplete}

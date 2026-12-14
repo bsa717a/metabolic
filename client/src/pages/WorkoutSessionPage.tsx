@@ -7,7 +7,8 @@ import { useWorkoutSession } from '../hooks/useWorkoutSession';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { useSessionOrientationLock } from '../hooks/useSessionOrientationLock';
 import { primeAudio } from '../utils/sessionCues';
-import { clearSession, currentMeta, sessionSummary } from '../utils/workoutSession';
+import { clearSession, currentMeta, lastLiftFor, sessionSummary } from '../utils/workoutSession';
+import { ExerciseHistoryModal } from '../components/exercise/ExerciseHistoryModal';
 import { SessionProgressBar } from '../components/exercise/session/SessionProgressBar';
 import { SessionExerciseCard } from '../components/exercise/session/SessionExerciseCard';
 import { SessionRestTimer } from '../components/exercise/session/SessionRestTimer';
@@ -32,6 +33,7 @@ export function WorkoutSessionPage() {
   const session = useWorkoutSession(date);
   const { state, ready, loadError, now, remaining, syncError } = session;
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [historyFor, setHistoryFor] = useState<{ exerciseId: string; name: string } | null>(null);
   const [confirmSkip, setConfirmSkip] = useState<SkipPrompt | null>(null);
 
   const active = Boolean(state) && state?.phase !== 'summary';
@@ -125,6 +127,7 @@ export function WorkoutSessionPage() {
 
   const summaryData = state ? sessionSummary(state, now) : null;
   const meta = state ? currentMeta(state) : null;
+  const historyExerciseId = meta?.exerciseId;
   const soundOn = state?.settings.sound ?? true;
   const skipStillCurrent = skipPromptStillCurrent(
     confirmSkip,
@@ -197,6 +200,7 @@ export function WorkoutSessionPage() {
             meta={meta}
             currentSet={state.currentSet}
             per={state.perExercise[meta.id] ?? { setsDone: 0 }}
+            lastLift={lastLiftFor(state, meta)}
             durationRemainingMs={remaining}
             paused={state.pausedRemainingMs != null}
             onCompleteSet={prime(session.completeSet)}
@@ -210,6 +214,11 @@ export function WorkoutSessionPage() {
                 phaseStartedAtMs: state.phaseStartedAtMs
               });
             }}
+            onShowHistory={
+              historyExerciseId
+                ? () => setHistoryFor({ exerciseId: historyExerciseId, name: meta.name })
+                : undefined
+            }
             onPause={session.pause}
             onResume={session.resume}
           />
@@ -236,6 +245,8 @@ export function WorkoutSessionPage() {
           <SessionSummary summary={summaryData} onDone={leaveToHome} />
         )}
       </div>
+
+      {historyFor && <ExerciseHistoryModal {...historyFor} onClose={() => setHistoryFor(null)} />}
 
       <SkipExerciseConfirmModal
         open={skipStillCurrent}

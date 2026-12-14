@@ -411,7 +411,13 @@ export type ExerciseActuals = {
   notes?: string | null;
 };
 
+/** Null or missing means "not given", so marking done again never wipes a weight that was already logged. */
+export function givenActuals(actuals: ExerciseActuals): ExerciseActuals {
+  return Object.fromEntries(Object.entries(actuals).filter(([, value]) => value != null));
+}
+
 export async function markDone(userId: string, id: string, actuals: ExerciseActuals = {}) {
+  const given = givenActuals(actuals);
   const { scheduled, scheduledDate } = await prisma.$transaction(async (tx) => {
     const existing = await tx.scheduledExercise.findFirstOrThrow({ where: { id, userId } });
     const updated = await tx.scheduledExercise.update({
@@ -421,8 +427,8 @@ export async function markDone(userId: string, id: string, actuals: ExerciseActu
     });
     await tx.exerciseLog.upsert({
       where: { scheduledExerciseId: id },
-      update: { completed: true, completedAt: new Date(), ...actuals },
-      create: { scheduledExerciseId: id, userId, completed: true, completedAt: new Date(), ...actuals }
+      update: { completed: true, completedAt: new Date(), ...given },
+      create: { scheduledExerciseId: id, userId, completed: true, completedAt: new Date(), ...given }
     });
     const log = await tx.dailyLog.findUnique({
       where: { userId_date: { userId, date: existing.scheduledDate } }

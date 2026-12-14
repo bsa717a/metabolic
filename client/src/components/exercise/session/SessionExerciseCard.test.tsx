@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SessionExerciseCard } from './SessionExerciseCard';
+import type { LastExerciseLift } from '../../../types';
 import type { SessionExerciseMeta } from '../../../utils/workoutSession';
 
 function meta(partial: Partial<SessionExerciseMeta>): SessionExerciseMeta {
@@ -17,17 +18,23 @@ function meta(partial: Partial<SessionExerciseMeta>): SessionExerciseMeta {
   };
 }
 
-function render(partial: Partial<SessionExerciseMeta>, remainingMs: number | null = null) {
+function render(
+  partial: Partial<SessionExerciseMeta>,
+  remainingMs: number | null = null,
+  lastLift: LastExerciseLift | null = null
+) {
   return renderToStaticMarkup(
     <SessionExerciseCard
       meta={meta(partial)}
       currentSet={1}
       per={{ setsDone: 0 }}
+      lastLift={lastLift}
       durationRemainingMs={remainingMs}
       paused={false}
       onCompleteSet={() => {}}
       onAdjust={() => {}}
       onSkip={() => {}}
+      onShowHistory={() => {}}
       onPause={() => {}}
       onResume={() => {}}
     />
@@ -86,5 +93,29 @@ describe('SessionExerciseCard prescriptions', () => {
     expect(complete).toContain('min-h-[12rem]');
     expect(complete).toContain('py-8');
     expect(complete).not.toContain('w-full');
+  });
+});
+
+describe('SessionExerciseCard last weight', () => {
+  const last = { exerciseId: 'bench', date: '2020-12-07', weight: 145, reps: 8, sets: 3 };
+  const weightStepper = (html: string) => html.slice(html.indexOf('Decrease Weight'));
+
+  it('shows last time and starts the stepper from it', () => {
+    const html = render({ name: 'Bench', sets: 3, reps: '10', weight: 135 }, null, last);
+    expect(html).toContain('Last: 145 lb × 8 · Dec 7, 2020');
+    expect(weightStepper(html)).toContain('>145<');
+  });
+
+  it('falls back to the plan without a last weight', () => {
+    const html = render({ name: 'Bench', sets: 3, reps: '10', weight: 135 });
+    expect(html).not.toContain('Last:');
+    expect(html).toMatch(/<button[^>]*min-h-11[^>]*>History<\/button>/);
+    expect(weightStepper(html)).toContain('>135<');
+  });
+
+  it('stays out of exercises without a weight stepper', () => {
+    const html = render({ name: 'Run', durationSeconds: 45 }, 45_000, last);
+    expect(html).not.toContain('Last:');
+    expect(html).not.toContain('>History<');
   });
 });

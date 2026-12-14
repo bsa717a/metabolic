@@ -6,9 +6,19 @@ import { formatPlan } from '../../../utils/exerciseFormat';
 import { type DurationUnit, formatDuration, secondsToInput } from '../../../utils/duration';
 import { repsForSet, repSchemeParts } from '../../../utils/repSchemes';
 import { SessionRepScheme } from './SessionRepScheme';
+import type { LastExerciseLift } from '../../../types';
 import type { PerExerciseState, SessionExerciseMeta } from '../../../utils/workoutSession';
-import { hasSets, hasWorkDuration, isDurationBased, totalSets } from '../../../utils/workoutSession';
+import {
+  hasSets,
+  hasWorkDuration,
+  isDurationBased,
+  sessionWeight,
+  showsRepStepper,
+  showsWeightStepper,
+  totalSets
+} from '../../../utils/workoutSession';
 import { DurationField } from '../DurationField';
+import { formatLiftOnDate } from './format';
 import { SessionTimerClock } from './SessionTimerCue';
 import { workoutSessionPrimaryButtonClass } from './workoutSessionChrome';
 
@@ -26,9 +36,10 @@ function Stepper({
   onChange: (next: number) => void;
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center gap-2 rounded-2xl bg-white/5 p-3">
+    <div className="flex min-w-0 flex-1 flex-col items-center gap-2 rounded-2xl bg-white/5 p-3">
       <span className="text-xs font-semibold uppercase tracking-wide text-white/50">{label}</span>
-      <div className="flex items-center gap-3">
+      {/* On phones the value sits above the buttons, so two steppers fit side by side. */}
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:flex-nowrap">
         <button
           type="button"
           aria-label={`Decrease ${label}`}
@@ -37,7 +48,7 @@ function Stepper({
         >
           <Minus className="h-5 w-5" />
         </button>
-        <span className="min-w-[3ch] text-center text-2xl font-bold tabular-nums text-white">
+        <span className="order-first w-full min-w-[3ch] text-center text-2xl font-bold tabular-nums text-white sm:order-none sm:w-auto">
           {value}
           {suffix ? <span className="ml-0.5 text-sm font-medium text-white/50">{suffix}</span> : null}
         </span>
@@ -58,22 +69,26 @@ export function SessionExerciseCard({
   meta,
   currentSet,
   per,
+  lastLift = null,
   durationRemainingMs,
   paused,
   onCompleteSet,
   onAdjust,
   onSkip,
+  onShowHistory,
   onPause,
   onResume
 }: {
   meta: SessionExerciseMeta;
   currentSet: number;
   per: PerExerciseState;
+  lastLift?: LastExerciseLift | null;
   durationRemainingMs: number | null;
   paused: boolean;
   onCompleteSet: () => void;
   onAdjust: (patch: { reps?: number; weight?: number; durationSeconds?: number | null }) => void;
   onSkip: () => void;
+  onShowHistory?: () => void;
   onPause: () => void;
   onResume: () => void;
 }) {
@@ -81,16 +96,13 @@ export function SessionExerciseCard({
   const durationBased = isDurationBased(meta);
   const workTimed = hasWorkDuration(meta);
   const total = totalSets(meta);
-  const repsPrescribed = repSchemeParts(meta.reps).length > 0;
-  // Rep-only sets always show both steppers. A time cap keeps the rep stepper only when reps
-  // are prescribed; duration-only sets show the countdown without it.
-  const showRepStepper = setBased && (!workTimed || repsPrescribed);
-  const showWeightStepper = setBased && (!workTimed || repsPrescribed || meta.weight != null);
+  const showRepStepper = showsRepStepper(meta);
+  const showWeightStepper = showsWeightStepper(meta);
   const showSteppers = showRepStepper || showWeightStepper;
 
   const plannedReps = repsForSet(meta.reps, currentSet);
   const reps = per.actualReps ?? plannedReps;
-  const weight = per.actualWeight ?? meta.weight ?? 0;
+  const weight = sessionWeight(per, meta, lastLift) ?? 0;
   const durationLabel = workTimed ? formatDuration(meta.durationSeconds) : '';
   const durationTotalMs = (meta.durationSeconds ?? 0) * 1000;
   const durationElapsedFrac =
@@ -198,6 +210,23 @@ export function SessionExerciseCard({
                 </p>
               )}
             </>
+          )}
+        </div>
+      )}
+
+      {showWeightStepper && (lastLift || onShowHistory) && (
+        <div className="-my-2 flex min-h-11 shrink-0 items-center justify-between gap-3">
+          <p className="min-w-0 text-sm text-white/50">
+            {lastLift ? `Last: ${formatLiftOnDate(lastLift)}` : null}
+          </p>
+          {onShowHistory && (
+            <button
+              type="button"
+              className="min-h-11 shrink-0 rounded-xl px-3 text-sm font-semibold text-white/70 active:bg-white/10"
+              onClick={onShowHistory}
+            >
+              History
+            </button>
           )}
         </div>
       )}

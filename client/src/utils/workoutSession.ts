@@ -1,4 +1,5 @@
-import type { ScheduledExercise } from '../types';
+import type { LastExerciseLift, ScheduledExercise } from '../types';
+import { repsForSet, repSchemeParts } from './repSchemes';
 
 /**
  * Pure guided-workout session model. All state is serializable and all timers
@@ -31,6 +32,8 @@ export type SessionPhase = 'exercise' | 'rest' | 'summary';
 
 export type SessionExerciseMeta = {
   id: string;
+  /** Catalog exercise, shared by every day it is scheduled. Missing on sessions stored before it was added. */
+  exerciseId?: string | null;
   name: string;
   bodyPart?: string | null;
   description?: string | null;
@@ -48,6 +51,8 @@ export type PerExerciseState = {
   actualReps?: number | null;
   /** Last reps the stepper was set to. Survives the per-set reset so the log keeps what they entered. */
   enteredReps?: number | null;
+  /** Reps on screen when the latest set was completed. Log fallback only; never drives the stepper. */
+  lastSetReps?: number;
   actualWeight?: number | null;
   actualDurationSeconds?: number | null;
   actualDistance?: number | null;
@@ -78,6 +83,8 @@ export type WorkoutSessionState = {
   /** Outcomes already mirrored to the server — survives remount so skip is not toggled twice. */
   syncedOutcomes: Record<string, 'done' | 'skipped'>;
   settings: WorkoutSessionSettings;
+  /** Last logged lift by catalog exercise id. Absent until loaded, or when it could not be. */
+  lastLifts?: Record<string, LastExerciseLift>;
 };
 
 export type SessionAction =
@@ -101,6 +108,7 @@ export type SessionAction =
   | { type: 'RESUME'; nowMs: number }
   | { type: 'RECONCILE'; exercises: ScheduledExercise[]; nowMs: number }
   | { type: 'MARK_SYNCED'; id: string; outcome: 'done' | 'skipped' }
+  | { type: 'LAST_LIFTS_LOADED'; lifts: LastExerciseLift[] }
   | { type: 'SET_SOUND'; sound: boolean }
   | { type: 'FINISH'; nowMs: number };
 
@@ -108,9 +116,15 @@ export type SessionAction =
 // Metadata helpers
 // ---------------------------------------------------------------------------
 
+/** The API sends decimal columns as strings ("135"), which would turn `weight + 5` into "1355". */
+function decimal(value: number | string | null | undefined): number | null {
+  return value == null ? null : Number(value);
+}
+
 export function toMeta(exercise: ScheduledExercise): SessionExerciseMeta {
   return {
     id: exercise.id,
+    exerciseId: exercise.exerciseId ?? null,
     name: exercise.exercise.name,
     bodyPart: exercise.exercise.bodyPart ?? null,
     description: exercise.exercise.description ?? null,
@@ -118,9 +132,9 @@ export function toMeta(exercise: ScheduledExercise): SessionExerciseMeta {
     sets: exercise.sets ?? null,
     reps: exercise.reps ?? null,
     speed: exercise.speed ?? null,
-    weight: exercise.weight ?? null,
+    weight: decimal(exercise.weight),
     durationSeconds: exercise.durationSeconds ?? null,
-    distance: exercise.distance ?? null
+    distance: decimal(exercise.distance)
   };
 }
 
@@ -149,6 +163,34 @@ export function isDistanceBased(meta: SessionExerciseMeta): boolean {
     meta.distance != null &&
     meta.distance > 0
   );
+}
+
+/**
+ * Rep-only sets always show both steppers. A time cap keeps the rep stepper only when reps
+ * are prescribed; duration-only sets show the countdown without it.
+ */
+export function showsRepStepper(meta: SessionExerciseMeta): boolean {
+  return hasSets(meta) && (!hasWorkDuration(meta) || repSchemeParts(meta.reps).length > 0);
+}
+
+export function showsWeightStepper(meta: SessionExerciseMeta): boolean {
+  return showsRepStepper(meta) || (hasSets(meta) && meta.weight != null);
+}
+
+export function lastLiftFor(
+  state: WorkoutSessionState,
+  meta: SessionExerciseMeta
+): LastExerciseLift | null {
+  return (meta.exerciseId && state.lastLifts?.[meta.exerciseId]) || null;
+}
+
+/** Weight in play: set this session, else last time's, else the plan's. Null when nobody has set one. */
+export function sessionWeight(
+  per: PerExerciseState,
+  meta: SessionExerciseMeta,
+  lastLift: LastExerciseLift | null
+): number | null {
+  return per.actualWeight ?? lastLift?.weight ?? meta.weight ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -254,9 +296,19 @@ export function sessionReducer(state: WorkoutSessionState, action: SessionAction
       const setsDone = per.setsDone + 1;
       const total = totalSets(meta);
       const loggedDuration = nextLoggedDuration(state, per, meta, action.nowMs);
+      // Keep the weight on screen, touched or not, so the log matches what was lifted.
+      const weight = showsWeightStepper(meta)
+        ? sessionWeight(per, meta, lastLiftFor(state, meta))
+        : null;
+      // Same for reps, kept apart from actualReps so the next set still shows its own target.
+      const reps = showsRepStepper(meta)
+        ? (per.actualReps ?? repsForSet(meta.reps, state.currentSet))
+        : 0;
       const progressed: PerExerciseState = {
         ...per,
         setsDone,
+        ...(reps > 0 ? { lastSetReps: reps } : {}),
+        ...(weight != null ? { actualWeight: weight } : {}),
         ...(loggedDuration !== undefined ? { actualDurationSeconds: loggedDuration } : {})
       };
       const nextPer = { ...state.perExercise, [currentId]: progressed };
@@ -392,6 +444,12 @@ export function sessionReducer(state: WorkoutSessionState, action: SessionAction
 
     case 'RECONCILE':
       return reconcile(state, action.exercises, action.nowMs);
+
+    case 'LAST_LIFTS_LOADED':
+      return {
+        ...state,
+        lastLifts: Object.fromEntries(action.lifts.map((lift) => [lift.exerciseId, lift]))
+      };
 
     case 'SET_SOUND':
       return { ...state, settings: { ...state.settings, sound: action.sound } };
@@ -561,19 +619,23 @@ export function actualsForExercise(state: WorkoutSessionState, id: string) {
   const per = state.perExercise[id];
   const meta = state.plan[id];
   if (!per) return {};
+  // Only set when a weight stepper was shown (see COMPLETE_SET and ADJUST_ACTUALS).
+  const actualWeight = per.actualWeight ?? undefined;
   if (meta && isDurationBased(meta)) {
     return {
+      actualWeight,
       actualDurationSeconds: per.actualDurationSeconds ?? meta.durationSeconds ?? undefined
     };
   }
   if (meta && isDistanceBased(meta)) {
     return {
+      actualWeight,
       actualDistance: per.actualDistance ?? meta.distance ?? undefined
     };
   }
   return {
-    actualReps: per.actualReps ?? per.enteredReps ?? undefined,
-    actualWeight: per.actualWeight ?? undefined,
+    actualReps: per.actualReps ?? per.enteredReps ?? per.lastSetReps ?? undefined,
+    actualWeight,
     actualDurationSeconds: per.actualDurationSeconds ?? undefined,
     actualSets: per.setsDone || undefined
   };

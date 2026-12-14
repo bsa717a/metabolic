@@ -279,6 +279,7 @@ export const EXERCISE_BODY_PARTS = [
 ] as const;
 export type ScheduledExercise = {
   id: string;
+  exerciseId?: string;
   status: string;
   sets?: number | null;
   /** Prescription scheme, e.g. "10", "15/12/10", "20/17/15". */
@@ -295,6 +296,18 @@ export type ScheduledExercise = {
     description?: string | null;
     howToVideoUrl?: string | null;
   };
+};
+export type ExerciseLift = {
+  date: string;
+  weight: number;
+  reps: number | null;
+  sets: number | null;
+};
+/** Most recent logged lift for an exercise, from a day before the current session. */
+export type LastExerciseLift = ExerciseLift & { exerciseId: string };
+export type ExerciseHistory = {
+  best: Omit<ExerciseLift, 'sets'> | null;
+  sessions: ExerciseLift[];
 };
 /** @deprecated Use ScheduledExercise — kept for dashboard compatibility */
 export type Exercise = ScheduledExercise;
