@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 import { Pencil, X } from 'lucide-react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
-import type { ExerciseMedia } from '../../utils/exerciseMedia';
+import { isGifUrl, isPosterUrl } from '../../utils/exerciseImageUrl';
+import { exerciseDemoImage, type ExerciseMedia } from '../../utils/exerciseMedia';
 import { ExerciseVideoPlayer } from './ExerciseVideoPlayer';
 
 type LightboxProps = {
@@ -19,12 +20,15 @@ export function ExerciseMediaLightbox(props: LightboxProps) {
 }
 
 export function ExerciseMediaLightboxContent({ name, media, onClose, onEdit }: LightboxProps) {
-  const { imageUrl, howToVideoUrl } = media;
+  const { howToVideoUrl } = media;
+  const imageUrl = exerciseDemoImage(media);
+  const poster = isPosterUrl(media.imageUrl) ? (media.imageUrl ?? undefined) : undefined;
+  const imageLabel = isGifUrl(imageUrl) ? 'GIF' : 'Photo';
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [tab, setTab] = useState<'video' | 'photo'>('video');
-  const [photoFailed, setPhotoFailed] = useState(false);
+  const [tab, setTab] = useState<'video' | 'image'>('video');
+  const [imageFailed, setImageFailed] = useState(false);
   useDialogFocus(dialogRef, closeRef, onClose);
 
   const hasBoth = Boolean(imageUrl && howToVideoUrl);
@@ -60,22 +64,22 @@ export function ExerciseMediaLightboxContent({ name, media, onClose, onEdit }: L
           <div className="pointer-events-auto flex w-full max-w-3xl justify-center">
             {showVideo && howToVideoUrl ? (
               <div className="w-full">
-                <ExerciseVideoPlayer name={name} url={howToVideoUrl} />
+                <ExerciseVideoPlayer name={name} url={howToVideoUrl} poster={poster} autoPlay="sound" />
               </div>
-            ) : imageUrl && !photoFailed ? (
+            ) : imageUrl && !imageFailed ? (
               <img
                 src={imageUrl}
                 alt={name}
                 className="max-h-[70dvh] max-w-full rounded-2xl object-contain"
-                onError={() => setPhotoFailed(true)}
+                onError={() => setImageFailed(true)}
               />
             ) : (
-              <p className="py-10 text-sm text-white/70">This photo could not be loaded.</p>
+              <p className="py-10 text-sm text-white/70">This {imageLabel} could not be loaded.</p>
             )}
           </div>
           {hasBoth && (
             <div className="pointer-events-auto flex gap-2">
-              {(['video', 'photo'] as const).map((option) => (
+              {(['video', 'image'] as const).map((option) => (
                 <button
                   key={option}
                   type="button"
@@ -86,7 +90,7 @@ export function ExerciseMediaLightboxContent({ name, media, onClose, onEdit }: L
                   )}
                   onClick={() => setTab(option)}
                 >
-                  {option === 'video' ? 'Video' : 'Photo'}
+                  {option === 'video' ? 'Video' : imageLabel}
                 </button>
               ))}
             </div>

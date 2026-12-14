@@ -1,19 +1,21 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Image as ImageIcon, Link as LinkIcon, Loader2, Play, Trash2, Video, X } from 'lucide-react';
+import { Check, Film, Image as ImageIcon, Link as LinkIcon, Loader2, Play, Trash2, Video, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { usePhotoPicker } from '../../hooks/usePhotoPicker';
 import {
+  isGifFile,
   removeExerciseImage,
   removeExerciseVideo,
   saveExerciseVideoLink,
-  uploadExerciseImage
+  uploadExerciseImage,
+  uploadExerciseVideo
 } from '../../services/exerciseMediaApi';
-import { uploadExerciseHowToVideo } from '../../services/exerciseVideoStorage';
 import { isNativeCameraPlatform } from '../../services/nativeCamera';
 import type { AdminExercise } from '../../types';
-import { type ExerciseMedia, publishExerciseMedia } from '../../utils/exerciseMedia';
+import { isGifUrl, isPosterUrl } from '../../utils/exerciseImageUrl';
+import { type ExerciseMedia, publishExerciseMedia, useExerciseThumbnail } from '../../utils/exerciseMedia';
 import { parseVideoLink } from '../../utils/videoLink';
 import { Button } from '../ui/Button';
 import { ExerciseThumbnailArt } from './ExerciseThumbnailArt';
@@ -25,24 +27,26 @@ type SheetProps = {
   onClose: () => void;
 };
 
-type Action = 'photo' | 'video' | 'link' | 'remove-photo' | 'remove-video';
+type Action = 'gif' | 'video' | 'link' | 'thumbnail' | 'remove-image' | 'remove-video';
 
 const VIDEO_SOURCE = { youtube: 'YouTube', vimeo: 'Vimeo' } as const;
+const sectionClass = 'text-sm font-semibold text-app-text';
 const cardClass = 'rounded-2xl border border-app-border bg-app-surface p-3';
 
 export function ExerciseMediaSheet(props: SheetProps) {
   return createPortal(<ExerciseMediaSheetContent {...props} />, document.body);
 }
 
-function StatusChip({ active, icon, children }: { active: boolean; icon: React.ReactNode; children: React.ReactNode }) {
+/** Green with an icon for what is there, grey without one for what is missing. */
+function StatusChip({ icon, children }: { icon?: React.ReactNode; children: React.ReactNode }) {
   return (
     <span
       className={clsx(
         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
-        active ? 'bg-brand-green/15 text-[var(--brand-deep)]' : 'bg-app-border/60 text-app-text-muted'
+        icon ? 'bg-brand-green/15 text-[var(--brand-deep)]' : 'bg-app-border/60 text-app-text-muted'
       )}
     >
-      {active && icon}
+      {icon}
       {children}
     </span>
   );
@@ -106,6 +110,7 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const gifInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState('');
@@ -133,10 +138,22 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
     }
   }
 
+  function uploadGif(file: File) {
+    if (!isGifFile(file)) {
+      setError('Please choose a GIF.');
+      return;
+    }
+    void run('gif', () => uploadExerciseImage(exerciseId, file));
+  }
+
+  // On phones this opens the Camera plugin, which turns everything into a JPEG. Fine for a still only.
   const { openPicker, fileInput } = usePhotoPicker({
     accept: 'image/*',
     disabled: busy != null,
-    onSelect: (file) => void run('photo', () => uploadExerciseImage(exerciseId, file)),
+    onSelect: (file) => {
+      if (isGifFile(file)) setError('That is a GIF. Use Upload GIF to add it as the demo.');
+      else void run('thumbnail', () => uploadExerciseImage(exerciseId, file));
+    },
     onError: setError
   });
 
@@ -150,6 +167,16 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
   }
 
   const videoLink = parseVideoLink(howToVideoUrl);
+  const hasGif = isGifUrl(imageUrl);
+  const hasAutoThumbnail = isPosterUrl(imageUrl);
+  const hasCustomThumbnail = Boolean(imageUrl) && !hasGif && !hasAutoThumbnail;
+  const thumbnail = useExerciseThumbnail(media);
+
+  function confirmRemoveImage(what: string) {
+    if (window.confirm(`Remove the ${what} for ${name}? This applies to everyone.`)) {
+      void run('remove-image', () => removeExerciseImage(exerciseId));
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
@@ -182,22 +209,33 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
           </button>
         </div>
 
+        <p className="mb-3 text-sm text-app-text-muted">
+          Add a demo as a video or a GIF. This is what people see when they tap the exercise.
+        </p>
+
         <div className="mb-3 flex items-center gap-3 rounded-2xl border border-app-border bg-app-muted p-2.5">
           <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-app-border/40 text-app-text-muted">
-            <ExerciseThumbnailArt media={media} failedUrl={failedUrl} onFail={setFailedUrl} size="lg" />
+            <ExerciseThumbnailArt
+              thumbnail={thumbnail}
+              hasVideo={Boolean(howToVideoUrl)}
+              failedUrl={failedUrl}
+              onFail={setFailedUrl}
+              size="lg"
+            />
           </div>
           <div className="flex min-w-0 flex-col items-start gap-1.5">
-            <StatusChip active={Boolean(imageUrl)} icon={<Check aria-hidden className="h-3 w-3" />}>
-              {imageUrl ? 'Photo' : 'No photo yet'}
-            </StatusChip>
-            <StatusChip
-              active={Boolean(howToVideoUrl)}
-              icon={<Play aria-hidden fill="currentColor" className="h-2.5 w-2.5" />}
-            >
-              {howToVideoUrl
-                ? `How-to video · ${videoLink ? VIDEO_SOURCE[videoLink.provider] : 'uploaded'}`
-                : 'No video yet'}
-            </StatusChip>
+            {!hasGif && !howToVideoUrl && <StatusChip>No demo yet</StatusChip>}
+            {hasGif && <StatusChip icon={<Check aria-hidden className="h-3 w-3" />}>GIF</StatusChip>}
+            {howToVideoUrl && (
+              <StatusChip icon={<Play aria-hidden fill="currentColor" className="h-2.5 w-2.5" />}>
+                {`Video · ${videoLink ? VIDEO_SOURCE[videoLink.provider] : 'uploaded'}`}
+              </StatusChip>
+            )}
+            {(hasCustomThumbnail || hasAutoThumbnail) && (
+              <StatusChip icon={<ImageIcon aria-hidden className="h-3 w-3" />}>
+                {hasAutoThumbnail ? 'Auto thumbnail' : 'Custom thumbnail'}
+              </StatusChip>
+            )}
             <p className="text-xs text-app-text-muted">Shown in Manage and during workouts.</p>
           </div>
         </div>
@@ -209,15 +247,27 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
         )}
 
         <div className="space-y-2">
+          <h3 className={sectionClass}>Demo</h3>
           <ActionButton
-            title={busy === 'photo' ? 'Uploading photo…' : imageUrl ? 'Change photo' : 'Add photo'}
-            detail={isNativeCameraPlatform() ? 'Photo library or camera' : 'JPG, PNG or WebP up to 10 MB'}
-            icon={<ImageIcon aria-hidden />}
-            busy={busy === 'photo'}
+            title={busy === 'gif' ? 'Uploading GIF…' : hasGif ? 'Replace GIF' : 'Upload GIF'}
+            detail="GIF up to 25 MB"
+            icon={<Film aria-hidden />}
+            busy={busy === 'gif'}
             disabled={busy != null}
-            onClick={() => void openPicker()}
+            onClick={() => gifInputRef.current?.click()}
           />
-          {fileInput}
+          {/* A plain file input on phones too, so the GIF arrives with its animation. */}
+          <input
+            ref={gifInputRef}
+            type="file"
+            accept="image/gif,.gif"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) uploadGif(file);
+            }}
+          />
 
           <ActionButton
             title={busy === 'video' ? 'Uploading video…' : howToVideoUrl ? 'Replace video' : 'Upload video'}
@@ -235,7 +285,7 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
-              if (file) void run('video', () => uploadExerciseHowToVideo(exerciseId, file));
+              if (file) void run('video', () => uploadExerciseVideo(exerciseId, file));
             }}
           />
 
@@ -251,8 +301,7 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
                 <LinkIcon aria-hidden />
               </ActionIcon>
               <div>
-                <p className="text-sm font-semibold text-app-text">Or paste a video link</p>
-                <p className="text-xs text-app-text-muted">YouTube or Vimeo</p>
+                <p className="text-sm font-semibold text-app-text">Or paste a YouTube or Vimeo link</p>
               </div>
             </div>
             <div className="mt-2 flex gap-2">
@@ -275,20 +324,16 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
             </div>
           </form>
 
-          {(imageUrl || howToVideoUrl) && (
+          {(hasGif || howToVideoUrl) && (
             <div className="flex flex-col gap-2 min-[360px]:flex-row">
-              {imageUrl && (
+              {hasGif && (
                 <ActionButton
                   danger
-                  title={busy === 'remove-photo' ? 'Removing…' : 'Remove photo'}
+                  title={busy === 'remove-image' ? 'Removing…' : 'Remove GIF'}
                   icon={<Trash2 aria-hidden />}
-                  busy={busy === 'remove-photo'}
+                  busy={busy === 'remove-image'}
                   disabled={busy != null}
-                  onClick={() => {
-                    if (window.confirm(`Remove the photo for ${name}? This applies to everyone.`)) {
-                      void run('remove-photo', () => removeExerciseImage(exerciseId));
-                    }
-                  }}
+                  onClick={() => confirmRemoveImage('GIF')}
                 />
               )}
               {howToVideoUrl && (
@@ -299,7 +344,7 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
                   busy={busy === 'remove-video'}
                   disabled={busy != null}
                   onClick={() => {
-                    if (window.confirm(`Remove the how-to video for ${name}? This applies to everyone.`)) {
+                    if (window.confirm(`Remove the video for ${name}? This applies to everyone.`)) {
                       void run('remove-video', () => removeExerciseVideo(exerciseId));
                     }
                   }}
@@ -308,6 +353,33 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
             </div>
           )}
         </div>
+
+        {/* A GIF is its own thumbnail, and a still would replace it. */}
+        {!hasGif && (
+          <div className="mt-4 border-t border-app-border pt-3">
+            <h3 className={sectionClass}>Custom thumbnail</h3>
+            <p className="text-xs text-app-text-muted">
+              Add a still image for the thumbnail (optional).
+              {isNativeCameraPlatform() ? '' : ' JPG, PNG, WebP or HEIC up to 10 MB.'}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" disabled={busy != null} onClick={() => void openPicker()}>
+                {busy === 'thumbnail' ? 'Uploading…' : hasCustomThumbnail ? 'Change thumbnail' : 'Add thumbnail'}
+              </Button>
+              {hasCustomThumbnail && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy != null}
+                  onClick={() => confirmRemoveImage('custom thumbnail')}
+                >
+                  {busy === 'remove-image' ? 'Removing…' : 'Remove thumbnail'}
+                </Button>
+              )}
+            </div>
+            {fileInput}
+          </div>
+        )}
 
         <p className="mt-3 text-xs text-app-text-muted">Changes apply to this exercise for everyone.</p>
       </div>

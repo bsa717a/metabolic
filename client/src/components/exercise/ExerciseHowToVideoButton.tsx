@@ -59,7 +59,7 @@ export function ExerciseHowToVideoButton({
                   Close
                 </button>
               </div>
-              <ExerciseVideoPlayer name={name} url={videoUrl} autoPlay />
+              <ExerciseVideoPlayer name={name} url={videoUrl} autoPlay="muted" />
             </Card>
           </div>,
           document.body

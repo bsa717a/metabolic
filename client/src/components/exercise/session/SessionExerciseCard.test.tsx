@@ -129,9 +129,10 @@ describe('SessionExerciseCard media', () => {
     expect(html).toContain('exercise-media-play');
   });
 
-  it('shows a photo without a play icon', () => {
-    const html = render({ name: 'Bench', imageUrl: 'https://media.test/a.jpg' });
-    expect(html).toContain('aria-label="View photo of Bench"');
+  it('shows a GIF without a play icon', () => {
+    const html = render({ name: 'Bench', imageUrl: 'https://media.test/a.gif' });
+    expect(html).toContain('aria-label="View demo of Bench"');
+    expect(html).toContain('<img src="https://media.test/a.gif"');
     expect(html).not.toContain('exercise-media-play');
   });
 
