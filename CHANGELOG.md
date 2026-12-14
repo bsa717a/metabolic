@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.50.2](https://github.com/bsa717a/metabolic/compare/v0.50.1...v0.50.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **exercise:** reorder exercises within an expanded weekday in Manage ([f7a4997](https://github.com/bsa717a/metabolic/commit/f7a4997ad0719e78e3e881d72bd85dffd1267497))
+
 ## [0.50.1](https://github.com/bsa717a/metabolic/compare/v0.50.0...v0.50.1) (2026-12-14)
 
 
