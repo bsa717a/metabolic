@@ -464,6 +464,8 @@ export type ExerciseRoutineDay = {
   itemOverrides: ExerciseRoutineDayItemOverride[];
   excludedTemplateItemIds?: string[];
   extras?: ExerciseRoutineDayExtra[];
+  /** Saved order of `template:<id>` / `extra:<id>` keys. Null means plan order, then added exercises. */
+  exerciseOrder?: string[] | null;
 };
 
 export type ExerciseRoutine = {

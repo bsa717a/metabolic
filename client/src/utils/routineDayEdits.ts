@@ -78,12 +78,47 @@ function viewFromExtra(extra: ExerciseRoutineDayExtra): RoutineDayExerciseView {
   };
 }
 
-/** Plan exercises still on this weekday, then exercises added only on this routine. */
+/**
+ * Puts the day's keys in the saved order. Saved keys no longer on the day are
+ * dropped, and exercises missing from the saved order go last in default order.
+ * Mirrors the server's mergeExerciseOrder, which builds the workout itself.
+ */
+export function mergeExerciseOrder(defaultKeys: string[], savedOrder?: string[] | null): string[] {
+  if (!savedOrder?.length) return defaultKeys;
+  const onDay = new Set(defaultKeys);
+  const merged = new Set(savedOrder.filter((key) => onDay.has(key)));
+  for (const key of defaultKeys) merged.add(key);
+  return [...merged];
+}
+
+/** Moves one key to a position in the list, clamped to the ends. */
+export function moveExerciseKey(keys: string[], key: string, toIndex: number): string[] {
+  const fromIndex = keys.indexOf(key);
+  const target = Math.max(0, Math.min(keys.length - 1, toIndex));
+  if (fromIndex < 0 || fromIndex === target) return keys;
+  const next = keys.filter((entry) => entry !== key);
+  next.splice(target, 0, key);
+  return next;
+}
+
+/**
+ * Where a dragged row belongs: below every other row whose middle is above the pointer.
+ * Using middles keeps gaps between rows and uneven row heights from making rows jump.
+ */
+export function dragTargetIndex(pointerY: number, otherRows: { top: number; bottom: number }[]): number {
+  return otherRows.filter((row) => (row.top + row.bottom) / 2 < pointerY).length;
+}
+
+/**
+ * Plan exercises still on this weekday, then exercises added only on this routine,
+ * unless the weekday has its own saved order.
+ */
 export function visibleRoutineDayExercises(input: {
   templateItems: ExerciseTemplateItem[] | null;
   excludedTemplateItemIds?: string[] | null;
   itemOverrides?: ExerciseRoutineDayItemOverride[] | null;
   extras?: ExerciseRoutineDayExtra[] | null;
+  exerciseOrder?: string[] | null;
 }): RoutineDayExerciseView[] {
   const excluded = new Set(input.excludedTemplateItemIds ?? []);
   const overrides = input.itemOverrides ?? [];
@@ -93,5 +128,8 @@ export function visibleRoutineDayExercises(input: {
   const fromExtras = [...(input.extras ?? [])]
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map(viewFromExtra);
-  return [...fromTemplate, ...fromExtras];
+  const rows = [...fromTemplate, ...fromExtras];
+  if (!input.exerciseOrder?.length) return rows;
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  return mergeExerciseOrder([...byKey.keys()], input.exerciseOrder).map((key) => byKey.get(key)!);
 }

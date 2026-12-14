@@ -1,4 +1,4 @@
-import { ExerciseStatus, Visibility, type Prisma } from '@prisma/client';
+import { ExerciseStatus, Prisma, Visibility } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
 import {
   addUtcDays,
@@ -20,8 +20,11 @@ import { assertPlanUsable } from './exercisePlanService.js';
 import {
   catalogDefaultsToPrescription,
   composeRoutineDayExercises,
+  mergeExerciseOrder,
+  parseExerciseOrder,
   removalEmptiesRoutineDay,
   routineDateKeepsManualEdits,
+  routineExerciseKey,
   routineWeekdayIsRest,
   type RoutineExtraSnapshot,
   type RoutineTemplateItemSnapshot
@@ -111,6 +114,7 @@ function serializeRoutineDay(day: {
   id: string;
   weekday: number;
   templateId: string | null;
+  exerciseOrder: unknown;
   template: {
     id: string;
     name: string;
@@ -135,7 +139,8 @@ function serializeRoutineDay(day: {
       : null,
     itemOverrides: day.itemOverrides.map(serializeItemOverride),
     excludedTemplateItemIds: day.exclusions.map((entry) => entry.templateItemId),
-    extras: day.extras.map(serializeExtra)
+    extras: day.extras.map(serializeExtra),
+    exerciseOrder: parseExerciseOrder(day.exerciseOrder)
   };
 }
 
@@ -289,6 +294,7 @@ async function loadWeekdayComposition(
         where: { weekday },
         select: {
           templateId: true,
+          exerciseOrder: true,
           itemOverrides: true,
           exclusions: { select: { templateItemId: true } },
           extras: true
@@ -332,7 +338,8 @@ export async function materializeRoutineDay(
     templateItems,
     excludedTemplateItemIds: dayEdits?.exclusions.map((entry) => entry.templateItemId) ?? [],
     overridesByTemplateItemId: dayEdits ? overridesToMap(dayEdits.itemOverrides) : undefined,
-    extras: dayEdits ? extrasToSnapshots(dayEdits.extras) : []
+    extras: dayEdits ? extrasToSnapshots(dayEdits.extras) : [],
+    exerciseOrder: parseExerciseOrder(dayEdits?.exerciseOrder)
   });
 
   if (composed.length) {
@@ -513,14 +520,18 @@ export async function upsertRoutine(
     for (const day of dayInputs) {
       const prior = existingByWeekday.get(day.weekday);
       if (prior) {
-        if (prior.templateId !== day.templateId || options?.resetDayEdits) {
+        const clearEdits = prior.templateId !== day.templateId || options?.resetDayEdits === true;
+        if (clearEdits) {
           await tx.exerciseRoutineDayItem.deleteMany({ where: { routineDayId: prior.id } });
           await tx.exerciseRoutineDayExclusion.deleteMany({ where: { routineDayId: prior.id } });
           await tx.exerciseRoutineDayExtra.deleteMany({ where: { routineDayId: prior.id } });
         }
         await tx.exerciseRoutineDay.update({
           where: { id: prior.id },
-          data: { templateId: day.templateId }
+          data: {
+            templateId: day.templateId,
+            ...(clearEdits ? { exerciseOrder: Prisma.DbNull } : {})
+          }
         });
       } else {
         await tx.exerciseRoutineDay.create({
@@ -772,7 +783,7 @@ async function clearRoutineDayEdits(routineDayId: string) {
     prisma.exerciseRoutineDayExtra.deleteMany({ where: { routineDayId } }),
     prisma.exerciseRoutineDay.update({
       where: { id: routineDayId },
-      data: { templateId: null }
+      data: { templateId: null, exerciseOrder: Prisma.DbNull }
     })
   ]);
 }
@@ -894,6 +905,42 @@ export async function removeRoutineDayExercise(
     appliedDays,
     undoSnapshot,
     becameRest
+  };
+}
+
+/**
+ * Saves a custom exercise order for this weekday only. Keys for exercises no longer
+ * on the day are ignored, and exercises the caller left out keep their place at the end.
+ */
+export async function reorderRoutineDayExercises(userId: string, weekday: number, orderedKeys: string[]) {
+  const { program, routineDay } = await loadAssignedRoutineDay(userId, weekday);
+  const templateItems = routineDay.templateId
+    ? await prisma.exerciseTemplateItem.findMany({
+        where: { templateId: routineDay.templateId },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      })
+    : [];
+
+  const currentKeys = composeRoutineDayExercises({
+    templateItems: templateItemsToSnapshots(templateItems),
+    excludedTemplateItemIds: routineDay.exclusions.map((entry) => entry.templateItemId),
+    extras: extrasToSnapshots(routineDay.extras),
+    exerciseOrder: parseExerciseOrder(routineDay.exerciseOrder)
+  }).map(routineExerciseKey);
+  if (!orderedKeys.some((key) => currentKeys.includes(key))) {
+    throw new Error('Those exercises are not on this day');
+  }
+
+  await prisma.exerciseRoutineDay.update({
+    where: { id: routineDay.id },
+    data: { exerciseOrder: mergeExerciseOrder(currentKeys, orderedKeys) }
+  });
+
+  const { undoSnapshot, appliedDays } = await applyRoutineForwardForWeekday(userId, program.id, weekday);
+  return {
+    day: await reloadSerializedRoutineDay(program.id, weekday),
+    appliedDays,
+    undoSnapshot
   };
 }
 
