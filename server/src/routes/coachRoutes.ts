@@ -82,6 +82,7 @@ import {
   applyRoutineDayItemOverrides,
   getRoutineForUser,
   removeRoutineDayExercise,
+  reorderRoutineDayExercises,
   updateRoutineDayExtra,
   upsertRoutine,
   upsertRoutineDayItemOverride
@@ -1075,6 +1076,34 @@ export async function coachRoutes(app: FastifyInstance) {
         );
       } catch (error) {
         return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to remove exercise' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/coach/users/:userId/exercise-routine/days/:weekday/exercises/reorder',
+    { preHandler: coachOnly },
+    async (request, reply) => {
+      const params = z
+        .object({
+          userId: z.string().min(1),
+          weekday: z.coerce.number().int().min(0).max(6)
+        })
+        .safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: params.error.issues[0]?.message ?? 'Invalid request' });
+      }
+      const body = z
+        .object({ orderedKeys: z.array(z.string().trim().min(1).max(200)).min(1).max(200) })
+        .safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: body.error.issues[0]?.message ?? 'Invalid exercise order' });
+      }
+      try {
+        await requireCoachClient(request.appUser!, params.data.userId);
+        return await reorderRoutineDayExercises(params.data.userId, params.data.weekday, body.data.orderedKeys);
+      } catch (error) {
+        return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to reorder exercises' });
       }
     }
   );

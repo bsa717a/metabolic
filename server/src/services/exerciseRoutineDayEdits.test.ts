@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   catalogDefaultsToPrescription,
   composeRoutineDayExercises,
+  parseExerciseOrder,
   removalEmptiesRoutineDay,
   routineDateKeepsManualEdits,
+  routineExerciseKey,
   routineWeekdayIsRest,
   type RoutineExtraSnapshot,
   type RoutineTemplateItemSnapshot
@@ -84,6 +86,70 @@ describe('composeRoutineDayExercises', () => {
     });
     assert.equal(composed.length, 1);
     assert.equal(composed[0]?.extraId, 'added');
+  });
+});
+
+describe('composeRoutineDayExercises with a saved order', () => {
+  function compose(exerciseOrder: string[] | null | undefined, excludedTemplateItemIds: string[] = []) {
+    return composeRoutineDayExercises({
+      templateItems: [
+        templateItem('push', 'pushup', 10),
+        templateItem('squat', 'squat', 20),
+        templateItem('row', 'row', 30)
+      ],
+      excludedTemplateItemIds,
+      overridesByTemplateItemId: new Map([['row', { sets: 5, reps: '15/12/10' }]]),
+      extras: [extra('added', 'plank', 0)],
+      exerciseOrder
+    });
+  }
+
+  it('leaves order and sort values alone when nothing is saved', () => {
+    for (const order of [null, undefined, []]) {
+      const composed = compose(order);
+      assert.deepEqual(composed.map(routineExerciseKey), [
+        'template:push',
+        'template:squat',
+        'template:row',
+        'extra:added'
+      ]);
+      assert.deepEqual(composed.map((item) => item.sortOrder), [10, 20, 30, 31]);
+    }
+  });
+
+  it('mixes plan and added exercises, numbers them in order, and keeps overrides', () => {
+    const saved = ['extra:added', 'template:row', 'template:push', 'template:squat'];
+    const composed = compose(saved);
+    assert.deepEqual(composed.map(routineExerciseKey), saved);
+    assert.deepEqual(composed.map((item) => item.sortOrder), [0, 1, 2, 3]);
+    assert.equal(composed[1]?.sets, 5);
+  });
+
+  it('puts exercises missing from the saved order last', () => {
+    assert.deepEqual(compose(['template:row', 'template:push']).map(routineExerciseKey), [
+      'template:row',
+      'template:push',
+      'template:squat',
+      'extra:added'
+    ]);
+  });
+
+  it('ignores saved keys that are gone, removed from the day, or repeated', () => {
+    const composed = compose(
+      ['extra:gone', 'template:squat', 'template:row', 'template:row', 'extra:added', 'template:push'],
+      ['squat']
+    );
+    assert.deepEqual(composed.map(routineExerciseKey), ['template:row', 'extra:added', 'template:push']);
+    assert.deepEqual(composed.map((item) => item.sortOrder), [0, 1, 2]);
+  });
+});
+
+describe('parseExerciseOrder', () => {
+  it('treats anything but a list of keys as no saved order', () => {
+    assert.equal(parseExerciseOrder(null), null);
+    assert.equal(parseExerciseOrder([]), null);
+    assert.equal(parseExerciseOrder({ a: 1 }), null);
+    assert.deepEqual(parseExerciseOrder(['template:a', 4, 'extra:b']), ['template:a', 'extra:b']);
   });
 });
 

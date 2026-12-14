@@ -37,6 +37,7 @@ import {
   applyRoutineDayItemOverrides,
   getRoutineForUser,
   removeRoutineDayExercise,
+  reorderRoutineDayExercises,
   updateRoutineDayExtra,
   upsertRoutine,
   upsertRoutineDayItemOverride
@@ -466,6 +467,22 @@ export async function exerciseRoutes(app: FastifyInstance) {
         );
       } catch (error) {
         return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to remove exercise' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/exercise-routine/days/:weekday/exercises/reorder',
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const params = z.object({ weekday: z.coerce.number().int().min(0).max(6) }).parse(request.params);
+      const body = z
+        .object({ orderedKeys: z.array(z.string().trim().min(1).max(200)).min(1).max(200) })
+        .parse(request.body);
+      try {
+        return await reorderRoutineDayExercises(request.appUser!.id, params.weekday, body.orderedKeys);
+      } catch (error) {
+        return reply.code(400).send({ error: error instanceof Error ? error.message : 'Unable to reorder exercises' });
       }
     }
   );
