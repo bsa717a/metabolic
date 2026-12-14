@@ -18,6 +18,7 @@ const POSTER_URL = stored('poster-1111.jpg');
 const NEW_POSTER_URL = stored('poster-2222.jpg');
 const GIF_URL = stored('3333.gif');
 const VIDEO_URL = 'https://old.test/video.mp4';
+const NEW_VIDEO_URL = 'https://new.test/video.mp4';
 const MB = 1024 * 1024;
 
 const GIF = Buffer.from('GIF89a and the frames');
@@ -37,6 +38,7 @@ const storage = {
   ),
   deleteImages: mock.fn(async (_id: string, _keepUrl?: string | null) => {}),
   deletePosters: mock.fn(async (_id: string, _keepUrl?: string | null) => {}),
+  uploadVideo: mock.fn(async (_id: string, _bytes: Buffer, _type: string, _name: string) => NEW_VIDEO_URL),
   deleteVideos: mock.fn(async (_id: string) => {})
 };
 
@@ -75,6 +77,10 @@ function upload(
   };
 }
 
+const uploadVideo = (bytes: Buffer) => ({
+  ...upload('a.mp4', 'video/mp4', { field: 'video', bytes }),
+  url: `${BASE}/how-to-video`
+});
 const uploadPoster = () => upload('poster.jpg', 'image/jpeg', { poster: true });
 const putLink = (url: unknown) => ({ method: 'PUT' as const, url: `${BASE}/how-to-video-link`, payload: { url } });
 
@@ -111,6 +117,7 @@ describe('exercise media admin API', () => {
       upload('a.jpg', 'image/jpeg'),
       upload('a.gif', 'image/gif', { bytes: GIF }),
       uploadPoster(),
+      uploadVideo(Buffer.from('frames')),
       { method: 'DELETE' as const, url: `${BASE}/image` },
       { method: 'DELETE' as const, url: `${BASE}/how-to-video` },
       putLink('https://youtu.be/dQw4w9WgXcQ')
@@ -181,6 +188,22 @@ describe('exercise media admin API', () => {
     }
     assert.equal(storage.uploadImage.mock.callCount(), 0);
     assert.equal(exercise.imageUrl, 'https://old.test/photo.jpg');
+  });
+
+  it('takes a video up to 30 MB and rejects a bigger one', async (t) => {
+    const app = await appFor(t, 'ADMIN');
+    const accepted = await app.inject(uploadVideo(Buffer.alloc(30 * MB)));
+    assert.equal(accepted.statusCode, 200);
+    assert.equal(accepted.json().howToVideoUrl, NEW_VIDEO_URL);
+    assert.equal(storage.uploadVideo.mock.calls[0].arguments[1].length, 30 * MB);
+
+    storage.uploadVideo.mock.resetCalls();
+    exercise.howToVideoUrl = VIDEO_URL;
+    const rejected = await app.inject(uploadVideo(Buffer.alloc(30 * MB + 1)));
+    assert.equal(rejected.statusCode, 400);
+    assert.match(rejected.json().error, /30 MB or smaller.*YouTube or Vimeo/);
+    assert.equal(storage.uploadVideo.mock.callCount(), 0);
+    assert.equal(exercise.howToVideoUrl, VIDEO_URL);
   });
 
   it('stores a video poster only over nothing or an older poster', async (t) => {

@@ -244,7 +244,7 @@ describe('ExerciseMediaSheet', () => {
         'GIF up to 25 MB',
         'accept="image/gif,.gif"',
         'Upload video',
-        'MP4, MOV or WebM up to 100 MB',
+        'MP4, MOV or WebM up to 30 MB',
         'Or paste a YouTube or Vimeo link',
         'Custom thumbnail',
         'Add a still image for the thumbnail (optional)',

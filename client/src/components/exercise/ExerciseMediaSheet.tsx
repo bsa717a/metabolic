@@ -271,7 +271,7 @@ export function ExerciseMediaSheetContent({ exerciseId, name, media, onClose }: 
 
           <ActionButton
             title={busy === 'video' ? 'Uploading video…' : howToVideoUrl ? 'Replace video' : 'Upload video'}
-            detail="MP4, MOV or WebM up to 100 MB"
+            detail="MP4, MOV or WebM up to 30 MB"
             icon={<Video aria-hidden />}
             busy={busy === 'video'}
             disabled={busy != null}

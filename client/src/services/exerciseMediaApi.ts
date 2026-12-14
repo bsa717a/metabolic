@@ -12,21 +12,21 @@ export function isGifFile(file: File) {
   return file.type ? file.type === 'image/gif' : /\.gif$/i.test(file.name);
 }
 
+function imageTooLargeMessage(file: File) {
+  return isGifFile(file) ? 'Each GIF must be 25 MB or smaller.' : 'Each image must be 10 MB or smaller.';
+}
+
 export function validateExerciseImageFile(file: File) {
   // Some browsers leave the type of a HEIC photo empty.
   const ok = file.type ? IMAGE_TYPES.includes(file.type) : /\.(gif|jpe?g|png|webp|hei[cf])$/i.test(file.name);
   if (!ok) throw new Error('Please choose a GIF, JPG, PNG, WebP or HEIC file.');
-  if (isGifFile(file)) {
-    if (file.size > MAX_GIF_BYTES) throw new Error('Each GIF must be 25 MB or smaller.');
-  } else if (file.size > MAX_IMAGE_BYTES) {
-    throw new Error('Each image must be 10 MB or smaller.');
-  }
+  if (file.size > (isGifFile(file) ? MAX_GIF_BYTES : MAX_IMAGE_BYTES)) throw new Error(imageTooLargeMessage(file));
 }
 
 /** A GIF or a still. Either replaces the current image, and is stored exactly as picked. */
 export async function uploadExerciseImage(exerciseId: string, file: File) {
   validateExerciseImageFile(file);
-  return uploadExerciseFile(`/api/admin/exercises/${exerciseId}/image`, 'image', file);
+  return uploadExerciseFile(`/api/admin/exercises/${exerciseId}/image`, 'image', file, imageTooLargeMessage(file));
 }
 
 /** Uploads a video, then a still from it as the thumbnail. The still is a bonus: failing to get one is fine. */
