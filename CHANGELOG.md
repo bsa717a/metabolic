@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.52.0](https://github.com/bsa717a/metabolic/compare/v0.51.1...v0.52.0) (2026-12-14)
+
+
+### Features
+
+* **exercise:** admin exercise photos and videos with thumbnails and lightbox ([#435](https://github.com/bsa717a/metabolic/issues/435)) ([117df61](https://github.com/bsa717a/metabolic/commit/117df61db32f7507c35fd1297ac59be4983a5d2c))
+
 ## [0.51.1](https://github.com/bsa717a/metabolic/compare/v0.51.0...v0.51.1) (2026-12-14)
 
 
