@@ -323,13 +323,34 @@ describe('session weight', () => {
     return actualsForExercise(sessionReducer(state, { type: 'COMPLETE_SET', nowMs: 2000 }), 'a');
   }
 
-  it('prefers this session, then last time, then the plan', () => {
-    const meta = toMeta(ex('a', 'PLANNED', { sets: 3, weight: 135 }));
-    expect(sessionWeight({ setsDone: 0, actualWeight: 150 }, meta, last)).toBe(150);
-    expect(sessionWeight({ setsDone: 0, actualWeight: 0 }, meta, last)).toBe(0);
-    expect(sessionWeight({ setsDone: 0 }, meta, last)).toBe(145);
-    expect(sessionWeight({ setsDone: 0 }, meta, null)).toBe(135);
-    expect(sessionWeight({ setsDone: 0 }, { ...meta, weight: null }, null)).toBeNull();
+  describe('prefill', () => {
+    const planned = (weight: number | null) => toMeta(ex('a', 'PLANNED', { sets: 3, weight }));
+    const untouched = { setsDone: 0 };
+
+    it('uses the plan when it is higher than last time', () => {
+      expect(sessionWeight(untouched, planned(155), last)).toBe(155);
+    });
+
+    it('uses last time when it is higher than the plan', () => {
+      expect(sessionWeight(untouched, planned(135), last)).toBe(145);
+    });
+
+    it('uses the plan when there is no last weight', () => {
+      expect(sessionWeight(untouched, planned(135), null)).toBe(135);
+    });
+
+    it('uses last time when there is no planned weight', () => {
+      expect(sessionWeight(untouched, planned(null), last)).toBe(145);
+    });
+
+    it('is null when there is neither', () => {
+      expect(sessionWeight(untouched, planned(null), null)).toBeNull();
+    });
+
+    it('lets this session win, even below both or at zero', () => {
+      expect(sessionWeight({ setsDone: 0, actualWeight: 100 }, planned(135), last)).toBe(100);
+      expect(sessionWeight({ setsDone: 0, actualWeight: 0 }, planned(135), last)).toBe(0);
+    });
   });
 
   it('reads the decimal strings the API sends as numbers', () => {
@@ -348,6 +369,11 @@ describe('session weight', () => {
     const s = sessionReducer(bench({ weight: 135 }), { type: 'LAST_LIFTS_LOADED', lifts: [last] });
     expect(lastLiftFor(s, s.plan.a)).toEqual(last);
     expect(complete(s).actualWeight).toBe(145);
+  });
+
+  it('saves the planned weight when it is higher than last time', () => {
+    const s = sessionReducer(bench({ weight: 155 }), { type: 'LAST_LIFTS_LOADED', lifts: [last] });
+    expect(complete(s).actualWeight).toBe(155);
   });
 
   it('saves an adjusted weight over last time', () => {

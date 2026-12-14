@@ -184,13 +184,19 @@ export function lastLiftFor(
   return (meta.exerciseId && state.lastLifts?.[meta.exerciseId]) || null;
 }
 
-/** Weight in play: set this session, else last time's, else the plan's. Null when nobody has set one. */
+/**
+ * Weight in play: set this session (0 included), else the higher of last time's and the plan's,
+ * or whichever of the two exists. Null when nobody has set one.
+ */
 export function sessionWeight(
   per: PerExerciseState,
   meta: SessionExerciseMeta,
   lastLift: LastExerciseLift | null
 ): number | null {
-  return per.actualWeight ?? lastLift?.weight ?? meta.weight ?? null;
+  const last = lastLift?.weight ?? null;
+  const planned = meta.weight ?? null;
+  const prefill = last != null && planned != null ? Math.max(last, planned) : (last ?? planned);
+  return per.actualWeight ?? prefill;
 }
 
 // ---------------------------------------------------------------------------
