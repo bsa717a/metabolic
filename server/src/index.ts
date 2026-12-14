@@ -10,6 +10,7 @@ import { dashboardRoutes } from './routes/dashboardRoutes.js';
 import { programRoutes } from './routes/programRoutes.js';
 import { nutritionRoutes } from './routes/nutritionRoutes.js';
 import { exerciseRoutes } from './routes/exerciseRoutes.js';
+import { exerciseHistoryRoutes } from './routes/exerciseHistoryRoutes.js';
 import { foodRoutes } from './routes/foodRoutes.js';
 import { aiRoutes } from './routes/aiRoutes.js';
 import { smsRoutes } from './routes/smsRoutes.js';
@@ -74,6 +75,7 @@ async function main() {
   await app.register(programRoutes);
   await app.register(nutritionRoutes);
   await app.register(exerciseRoutes);
+  await app.register(exerciseHistoryRoutes);
   await app.register(foodRoutes);
   await app.register(aiRoutes);
   await app.register(smsRoutes);

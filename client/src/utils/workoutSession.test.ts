@@ -12,9 +12,13 @@ import {
   saveSession,
   saveSessionPrefs,
   sessionReducer,
+  lastLiftFor,
   sessionSummary,
+  sessionWeight,
   shouldAutoCompleteTimedSet,
+  showsWeightStepper,
   startSession,
+  toMeta,
   type WorkoutSessionState
 } from './workoutSession';
 
@@ -237,7 +241,7 @@ describe('actualsForExercise', () => {
   it('sends set/rep actuals for set-based exercises', () => {
     let s = startSession('d', [ex('a', 'PLANNED', { sets: 2, reps: '10', weight: 135 })], 1000);
     s = sessionReducer(s, { type: 'COMPLETE_SET', nowMs: 2000 });
-    expect(actualsForExercise(s, 'a')).toEqual({ actualSets: 1 });
+    expect(actualsForExercise(s, 'a')).toEqual({ actualSets: 1, actualReps: 10, actualWeight: 135 });
   });
 
   it('sums elapsed time across timed sets and keeps entered reps', () => {
@@ -305,6 +309,131 @@ describe('actualsForExercise', () => {
     const done = sessionReducer(resumed, { type: 'COMPLETE_SET', nowMs: 70_000 });
     expect(done.perExercise.a.actualDurationSeconds).toBe(30);
     expect(done.phase).toBe('rest');
+  });
+});
+
+describe('session weight', () => {
+  const last = { exerciseId: 'bench', date: '2026-12-07', weight: 145, reps: 8, sets: 3 };
+
+  function bench(presc: Partial<ScheduledExercise> = {}) {
+    return startSession('d', [ex('a', 'PLANNED', { exerciseId: 'bench', sets: 1, reps: '10', ...presc })], 1000);
+  }
+
+  function complete(state: WorkoutSessionState) {
+    return actualsForExercise(sessionReducer(state, { type: 'COMPLETE_SET', nowMs: 2000 }), 'a');
+  }
+
+  it('prefers this session, then last time, then the plan', () => {
+    const meta = toMeta(ex('a', 'PLANNED', { sets: 3, weight: 135 }));
+    expect(sessionWeight({ setsDone: 0, actualWeight: 150 }, meta, last)).toBe(150);
+    expect(sessionWeight({ setsDone: 0, actualWeight: 0 }, meta, last)).toBe(0);
+    expect(sessionWeight({ setsDone: 0 }, meta, last)).toBe(145);
+    expect(sessionWeight({ setsDone: 0 }, meta, null)).toBe(135);
+    expect(sessionWeight({ setsDone: 0 }, { ...meta, weight: null }, null)).toBeNull();
+  });
+
+  it('reads the decimal strings the API sends as numbers', () => {
+    const fromApi = { weight: '135', distance: '3.1' } as unknown as Partial<ScheduledExercise>;
+    const meta = toMeta(ex('a', 'PLANNED', { sets: 3, ...fromApi }));
+    expect(meta.weight).toBe(135);
+    expect(meta.distance).toBe(3.1);
+    expect(complete(bench(fromApi)).actualWeight).toBe(135);
+  });
+
+  it('saves the planned weight when the stepper was not touched', () => {
+    expect(complete(bench({ weight: 135 })).actualWeight).toBe(135);
+  });
+
+  it('saves the prefilled weight from last time', () => {
+    const s = sessionReducer(bench({ weight: 135 }), { type: 'LAST_LIFTS_LOADED', lifts: [last] });
+    expect(lastLiftFor(s, s.plan.a)).toEqual(last);
+    expect(complete(s).actualWeight).toBe(145);
+  });
+
+  it('saves an adjusted weight over last time', () => {
+    let s = sessionReducer(bench({ weight: 135 }), { type: 'LAST_LIFTS_LOADED', lifts: [last] });
+    s = sessionReducer(s, { type: 'ADJUST_ACTUALS', patch: { weight: 150 }, nowMs: 1500 });
+    expect(complete(s).actualWeight).toBe(150);
+  });
+
+  it('keeps the weight of a finished set when last time loads late', () => {
+    let s = sessionReducer(bench({ sets: 2, weight: 135 }), { type: 'COMPLETE_SET', nowMs: 2000 });
+    s = sessionReducer(s, { type: 'LAST_LIFTS_LOADED', lifts: [last] });
+    s = sessionReducer(s, { type: 'SKIP_REST', nowMs: 2500 });
+    expect(complete(s).actualWeight).toBe(135);
+  });
+
+  it('does not log the placeholder zero when nobody set a weight', () => {
+    expect(complete(bench()).actualWeight).toBeUndefined();
+  });
+
+  it('logs weight for timed sets that show the weight stepper', () => {
+    const s = bench({ reps: null, durationSeconds: 30, weight: 50 });
+    expect(showsWeightStepper(s.plan.a)).toBe(true);
+    expect(complete(s).actualWeight).toBe(50);
+  });
+
+  it('never logs weight for exercises without a weight stepper', () => {
+    for (const presc of [
+      { sets: null, reps: null, durationSeconds: 60, weight: 50 },
+      { sets: null, reps: null, distance: 2, weight: 50 },
+      { sets: 3, reps: null, durationSeconds: 30 }
+    ]) {
+      const s = sessionReducer(bench(presc), { type: 'LAST_LIFTS_LOADED', lifts: [last] });
+      expect(showsWeightStepper(s.plan.a)).toBe(false);
+      expect(complete(s).actualWeight).toBeUndefined();
+    }
+  });
+
+  it('keeps a weight the user set even if the plan becomes duration or distance only', () => {
+    for (const presc of [{ durationSeconds: 60 }, { distance: 2 }]) {
+      let s = sessionReducer(bench(), { type: 'ADJUST_ACTUALS', patch: { weight: 40 }, nowMs: 1500 });
+      s = sessionReducer(s, { type: 'RECONCILE', exercises: [ex('a', 'PLANNED', presc)], nowMs: 1600 });
+      expect(complete(s).actualWeight).toBe(40);
+    }
+  });
+});
+
+describe('session reps', () => {
+  function start(presc: Partial<ScheduledExercise>) {
+    return startSession('d', [ex('a', 'PLANNED', presc)], 1000);
+  }
+
+  function completeSet(state: WorkoutSessionState) {
+    const next = sessionReducer(state, { type: 'COMPLETE_SET', nowMs: 2000 });
+    return sessionReducer(next, { type: 'SKIP_REST', nowMs: 3000 });
+  }
+
+  it('saves the reps on screen without pinning later sets of a rep scheme', () => {
+    let s = start({ sets: 3, reps: '15/12/10' });
+    s = completeSet(s);
+    expect(s.currentSet).toBe(2);
+    // The card shows actualReps ?? the set's target, so both must stay unset for set 2 to read 12.
+    expect(s.perExercise.a.actualReps).toBeUndefined();
+    expect(s.perExercise.a.enteredReps).toBeUndefined();
+    expect(s.perExercise.a.lastSetReps).toBe(15);
+    s = completeSet(s);
+    expect(s.perExercise.a.lastSetReps).toBe(12);
+    s = completeSet(s);
+    expect(actualsForExercise(s, 'a').actualReps).toBe(10);
+  });
+
+  it('saves adjusted reps over the planned target', () => {
+    let s = start({ sets: 1, reps: '10' });
+    s = sessionReducer(s, { type: 'ADJUST_ACTUALS', patch: { reps: 7 }, nowMs: 1500 });
+    expect(actualsForExercise(completeSet(s), 'a').actualReps).toBe(7);
+  });
+
+  it('does not log reps when none are prescribed or entered', () => {
+    expect(actualsForExercise(completeSet(start({ sets: 1 })), 'a').actualReps).toBeUndefined();
+  });
+
+  it('does not log reps without a rep stepper', () => {
+    for (const presc of [{ sets: 2, durationSeconds: 30 }, { durationSeconds: 60 }, { distance: 2 }]) {
+      const s = completeSet(start(presc));
+      expect(s.perExercise.a.lastSetReps).toBeUndefined();
+      expect(actualsForExercise(s, 'a').actualReps).toBeUndefined();
+    }
   });
 });
 

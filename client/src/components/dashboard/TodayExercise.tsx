@@ -117,6 +117,7 @@ export function TodayExercise({
                   key={item.id}
                   item={item}
                   selectedDate={selectedDate}
+                  showHistory
                   onChange={onChange}
                   onEdit={() => navigate('/exercise')}
                 />
@@ -131,6 +132,7 @@ export function TodayExercise({
                   key={item.id}
                   item={item}
                   selectedDate={selectedDate}
+                  showHistory
                   onChange={onChange}
                   onEdit={() => navigate('/exercise')}
                 />
@@ -140,6 +142,7 @@ export function TodayExercise({
                   key={item.id}
                   item={item}
                   selectedDate={selectedDate}
+                  showHistory
                   onChange={onChange}
                   onEdit={() => navigate('/exercise')}
                 />
@@ -154,6 +157,7 @@ export function TodayExercise({
                   key={item.id}
                   item={item}
                   selectedDate={selectedDate}
+                  showHistory
                   onChange={onChange}
                   onEdit={() => navigate('/exercise')}
                 />

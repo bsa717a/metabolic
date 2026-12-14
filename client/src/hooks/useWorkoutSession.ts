@@ -15,6 +15,7 @@ import {
 } from '../utils/workoutSession';
 import { COUNTDOWN_TICK_MARKS_MS, countdownTick, restEndCue, workEndCue } from '../utils/sessionCues';
 import { skipPromptStillCurrent, type SkipPrompt } from '../components/exercise/session/skipPrompt';
+import { useExerciseLast } from './useExerciseLast';
 import { useNow } from './useNow';
 
 type CountdownTickSec = 5 | 3 | 2 | 1;
@@ -292,6 +293,12 @@ export function useWorkoutSession(date: string, onEvent?: (event: SessionEvent) 
   const dispatch = useCallback((action: Parameters<typeof sessionReducer>[1]) => {
     setState((prev) => (prev ? sessionReducer(prev, action) : prev));
   }, []);
+
+  useExerciseLast(
+    date,
+    state ? state.order.map((id) => state.plan[id]?.exerciseId) : [],
+    useCallback((lifts) => dispatch({ type: 'LAST_LIFTS_LOADED', lifts }), [dispatch])
+  );
 
   const completeSet = useCallback(() => {
     onEventRef.current?.({ type: 'set_completed' });
