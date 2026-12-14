@@ -898,6 +898,13 @@ function NutritionDay({
     <>
       {justLog ? (
         <div className="space-y-3">
+          <div>
+            <MealChips selected={slot} onSelect={onSlotChange} />
+            <p className="mt-2 text-xs text-app-text-muted" aria-live="polite">
+              Adding to <span className="font-medium text-app-text">{mealSlotLabel(slot)}</span>
+              {dayLabel && <> on {dayLabel}</>}
+            </p>
+          </div>
           <FoodSearch
             autoFocus={focusSearch}
             disabled={foodSaveBusy || editor.busy}
@@ -1033,15 +1040,6 @@ function NutritionDay({
       )}
       <div className="mt-4 border-t border-app-border pt-4">
         <p className="mb-2 text-sm font-medium text-app-text">Add food directly or ask about restaurant choices</p>
-        {justLog && (
-          <>
-            <MealChips selected={slot} onSelect={onSlotChange} />
-            <p className="mb-2.5 mt-2 text-xs text-app-text-muted" aria-live="polite">
-              Adding to <span className="font-medium text-app-text">{mealSlotLabel(slot)}</span>
-              {dayLabel && <> on {dayLabel}</>}
-            </p>
-          </>
-        )}
         <div className="flex gap-2">
           <textarea
             ref={entryRef}
