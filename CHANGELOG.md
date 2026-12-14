@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.51.1](https://github.com/bsa717a/metabolic/compare/v0.51.0...v0.51.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **exercise:** prefill workout weight with the higher of last lift and plan ([#433](https://github.com/bsa717a/metabolic/issues/433)) ([eac0c4f](https://github.com/bsa717a/metabolic/commit/eac0c4f6720fa6b81299dcc906bd36960e1b6c65))
+
 ## [0.51.0](https://github.com/bsa717a/metabolic/compare/v0.50.2...v0.51.0) (2026-12-14)
 
 
