@@ -248,11 +248,11 @@ describe('SessionRestTimer start button', () => {
 describe('SessionRestTimer weight', () => {
   const last: LastExerciseLift = { exerciseId: 'squat', date: '2026-12-07', weight: 145, reps: 8, sets: 3 };
 
-  function weightView(
+  function weightProps(
     weight: number | null,
     extra: { revealed?: boolean; draft?: string | null; onWeightChange?: (weight: number) => void } = {}
   ) {
-    return SessionRestWeightView({
+    return {
       name: 'Squat',
       weight,
       revealed: extra.revealed ?? false,
@@ -265,31 +265,50 @@ describe('SessionRestTimer weight', () => {
       onDraftChange: () => {},
       onBlur: () => {},
       onCancel: () => {}
-    });
+    };
+  }
+  function weightView(weight: number | null, extra: Parameters<typeof weightProps>[1] = {}) {
+    return SessionRestWeightView(weightProps(weight, extra));
   }
 
-  it('edits the upcoming weight inline, as the exercise card will show it', () => {
+  it('shows the upcoming weight as a tappable pill, with no stepper until tapped', () => {
     const markup = render({ upNext: meta({ weight: 135 }) });
+    expect(markup).toContain('data-testid="rest-weight-pill"');
+    expect(markup).toContain('aria-label="Change weight for Squat, 135 pounds"');
+    expect(markup).toMatch(/135<span[^>]*>lb<\/span>/);
+    expect(markup).not.toContain('Decrease weight');
+    expect(markup).not.toContain('Increase weight');
+    expect(markup).not.toContain('<input');
+    expect(markup).not.toContain('Add weight');
+    expect(markup).toContain('10 reps');
+    expect(markup).not.toContain('· 135 lb');
+  });
+
+  it('expands the pill into the editable stepper, without focusing', () => {
+    const onReveal = vi.fn();
+    const pill = SessionRestWeightView({ ...weightProps(135), onReveal });
+    find(pill, (el) => el.props['data-testid'] === 'rest-weight-pill')!.props.onClick!();
+    expect(onReveal).toHaveBeenCalled();
+
+    const markup = renderToStaticMarkup(weightView(135, { revealed: true }));
     expect(markup).toContain('data-testid="rest-weight"');
     expect(markup).toContain('aria-label="Decrease weight"');
     expect(markup).toContain('aria-label="Increase weight"');
     expect(markup).toMatch(/<input[^>]*inputMode="decimal"[^>]*value="135"/);
-    expect(markup).toContain('10 reps');
-    expect(markup).not.toContain('· 135 lb');
-    expect(markup).not.toContain('Add weight');
+    expect(markup).not.toContain('rest-weight-pill');
   });
 
   it('matches sessionWeight: this session first, then the higher of last time and the plan', () => {
-    expect(render({ upNext: meta({ weight: 135 }), lastLift: last })).toMatch(/<input[^>]*value="145"/);
+    expect(render({ upNext: meta({ weight: 135 }), lastLift: last })).toMatch(/145<span[^>]*>lb</);
     expect(
       render({ upNext: meta({ weight: 135 }), lastLift: last, per: { setsDone: 1, actualWeight: 0 } })
-    ).toMatch(/<input[^>]*value="0"/);
+    ).toMatch(/0<span[^>]*>lb</);
   });
 
   it('is there for the next set too, and in descending schemes', () => {
-    expect(render({ upNext: meta({ weight: 95 }), sameExercise: true })).toMatch(/<input[^>]*value="95"/);
+    expect(render({ upNext: meta({ weight: 95 }), sameExercise: true })).toMatch(/95<span[^>]*>lb</);
     const descending = render({ upNext: meta({ reps: '15/12/10', weight: 95 }) });
-    expect(descending).toMatch(/<input[^>]*value="95"/);
+    expect(descending).toMatch(/95<span[^>]*>lb</);
     expect(descending).not.toContain('95 lb</p>');
   });
 
@@ -318,7 +337,7 @@ describe('SessionRestTimer weight', () => {
 
   it('steps by 5 lb and never below zero', () => {
     const onWeightChange = vi.fn();
-    const tree = weightView(135, { onWeightChange });
+    const tree = weightView(135, { revealed: true, onWeightChange });
     find(tree, (el) => el.props['aria-label'] === 'Increase weight')!.props.onClick!();
     find(tree, (el) => el.props['aria-label'] === 'Decrease weight')!.props.onClick!();
     expect(onWeightChange.mock.calls).toEqual([[140], [130]]);
@@ -354,7 +373,7 @@ describe('SessionRestTimer weight', () => {
   });
 
   it('shows the typed text while editing, not the latest prop', () => {
-    expect(renderToStaticMarkup(weightView(135, { draft: '14' }))).toMatch(/<input[^>]*value="14"/);
+    expect(renderToStaticMarkup(weightView(135, { revealed: true, draft: '14' }))).toMatch(/<input[^>]*value="14"/);
   });
 
   it('accepts typed weights and reverts bad ones', () => {

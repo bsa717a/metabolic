@@ -6,7 +6,8 @@ import { parseRestWeight, REST_WEIGHT_STEP } from './restWeight';
 /**
  * Weight for the next set or exercise, editable while resting. Writes go to the same
  * session state the exercise card reads, so the change is already there when rest ends.
- * With no weight yet it starts as "+ Add weight"; revealing the stepper writes nothing.
+ * Collapsed it is a tappable "135 lb" pill (or "+ Add weight" with none yet); tapping
+ * reveals the stepper. Revealing writes nothing.
  */
 export function SessionRestWeight({
   name,
@@ -22,7 +23,7 @@ export function SessionRestWeight({
   compact: boolean;
   onWeightChange: (weight: number) => void;
 }) {
-  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState(false);
   // Text being typed. Null when the field is not focused, so ticks never overwrite it.
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,23 +46,24 @@ export function SessionRestWeight({
   );
 
   useEffect(() => {
-    if (!adding || !focusOnReveal.current) return;
+    if (!open || !focusOnReveal.current) return;
     focusOnReveal.current = false;
     inputRef.current?.focus();
-  }, [adding]);
+  }, [open]);
 
   return (
     <SessionRestWeightView
       name={name}
       weight={weight}
-      revealed={adding}
+      revealed={open}
       draft={draft}
       go={go}
       compact={compact}
       inputRef={inputRef}
       onReveal={() => {
-        focusOnReveal.current = true;
-        setAdding(true);
+        // Only Add weight opens the keyboard; the weight pill just shows the stepper.
+        focusOnReveal.current = weight == null;
+        setOpen(true);
       }}
       onWeightChange={onWeightChange}
       onFocus={(input) => {
@@ -137,6 +139,25 @@ export function SessionRestWeightView({
       >
         <Plus className="h-4 w-4" />
         Add weight
+      </button>
+    );
+  }
+
+  if (weight != null && !revealed) {
+    return (
+      <button
+        type="button"
+        data-testid="rest-weight-pill"
+        aria-label={`Change weight for ${name}, ${weight} ${weight === 1 ? 'pound' : 'pounds'}`}
+        className={clsx(
+          'inline-flex shrink-0 items-center justify-center rounded-full px-5 font-bold tabular-nums text-white',
+          compact ? 'h-10 text-lg' : 'h-11 text-xl',
+          go ? 'bg-white/20 active:bg-white/30' : 'bg-white/10 active:bg-white/20'
+        )}
+        onClick={onReveal}
+      >
+        {weight}
+        <span className={clsx('ml-1 text-sm font-medium', go ? 'text-white/80' : 'text-white/50')}>lb</span>
       </button>
     );
   }

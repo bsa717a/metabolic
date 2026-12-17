@@ -220,7 +220,7 @@ function NextSetCard({
   const durationLabel = hasWorkDuration(meta) ? formatDuration(meta.durationSeconds) : '';
   const weightControl = weight && (
     <SessionRestWeight
-      key={meta.id}
+      key={`${meta.id}:${currentSet}`}
       name={meta.name}
       weight={weight.value}
       go={go}
