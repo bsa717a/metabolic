@@ -6,7 +6,15 @@ import type { ExerciseThumbnail } from '../../utils/exerciseMedia';
 const fillClass = 'h-full w-full object-cover';
 
 /** The first frame of a GIF, not moving. Drawing needs no CORS headers, only reading back would. */
-function StillGif({ url, onFail }: { url: string; onFail: (url: string) => void }) {
+export function StillGif({
+  url,
+  onFail,
+  className = fillClass
+}: {
+  url: string;
+  onFail: (url: string) => void;
+  className?: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -26,7 +34,7 @@ function StillGif({ url, onFail }: { url: string; onFail: (url: string) => void 
     };
   }, [url, onFail]);
 
-  return <canvas ref={canvasRef} className={fillClass} />;
+  return <canvas ref={canvasRef} aria-hidden className={className} />;
 }
 
 /** What fills a thumbnail: the picture, or a neutral placeholder when there is none or it fails to load. */

@@ -15,6 +15,7 @@ import {
   lastLiftFor,
   sessionSummary,
   sessionWeight,
+  shouldAutoAdvanceAfterRest,
   shouldAutoCompleteTimedSet,
   showsWeightStepper,
   startSession,
@@ -164,6 +165,53 @@ describe('rest timers', () => {
     expect(resumed.phase).toBe('exercise');
     expect(resumed.currentSet).toBe(2);
     expect(resumed.restEndsAtMs).toBeNull();
+  });
+});
+
+describe('shouldAutoAdvanceAfterRest', () => {
+  /** Rest after the first set of `a` (3 sets), or between `a` and `b` when `a` has one set. */
+  function restBefore(next: Partial<ScheduledExercise>, sameExercise: boolean) {
+    const exercises = sameExercise
+      ? [ex('a', 'PLANNED', { sets: 3, ...next })]
+      : [ex('a', 'PLANNED', { sets: 1, reps: '10' }), ex('b', 'PLANNED', next)];
+    return sessionReducer(startSession('d', exercises, 1000), { type: 'COMPLETE_SET', nowMs: 2000 });
+  }
+
+  it('auto-advances between sets of a rep exercise', () => {
+    const s = restBefore({ reps: '10' }, true);
+    expect(s.phase).toBe('rest');
+    expect(s.currentSet).toBe(2);
+    expect(shouldAutoAdvanceAfterRest(s)).toBe(true);
+  });
+
+  it('auto-advances between timed sets of the same exercise', () => {
+    const s = restBefore({ durationSeconds: 30 }, true);
+    expect(s.currentSet).toBe(2);
+    expect(shouldAutoAdvanceAfterRest(s)).toBe(true);
+  });
+
+  it('auto-advances into a new rep, distance, or open-ended exercise', () => {
+    for (const next of [{ sets: 3, reps: '10' }, { distance: 2 }, {}]) {
+      const s = restBefore(next, false);
+      expect(s.phase).toBe('rest');
+      expect(s.currentSet).toBe(1);
+      expect(shouldAutoAdvanceAfterRest(s)).toBe(true);
+    }
+  });
+
+  it('waits for Start before a new timed exercise (timed sets or a single duration)', () => {
+    for (const next of [{ sets: 3, durationSeconds: 30 }, { durationSeconds: 300 }]) {
+      const s = restBefore(next, false);
+      expect(s.phase).toBe('rest');
+      expect(s.currentSet).toBe(1);
+      expect(shouldAutoAdvanceAfterRest(s)).toBe(false);
+    }
+  });
+
+  it('is false outside rest', () => {
+    const s = startSession('d', [ex('a', 'PLANNED', { sets: 3, reps: '10' })], 1000);
+    expect(s.phase).toBe('exercise');
+    expect(shouldAutoAdvanceAfterRest(s)).toBe(false);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Minus, Pause, Play, Plus, SkipForward } from 'lucide-react';
 import { clsx } from 'clsx';
 import { formatPlan } from '../../../utils/exerciseFormat';
@@ -12,8 +13,13 @@ import {
 } from '../../../utils/workoutSession';
 import { timerCueKind } from './format';
 import { SessionRepScheme } from './SessionRepScheme';
+import { useRestDemo } from '../../../utils/restDemo';
+import { SessionRestDemo } from './SessionRestDemo';
 import { SessionTimerClock } from './SessionTimerCue';
-import { workoutSessionPrimaryButtonClass } from './workoutSessionChrome';
+import {
+  workoutSessionCompactPrimaryButtonClass,
+  workoutSessionPrimaryButtonClass
+} from './workoutSessionChrome';
 
 /** Between-set / between-exercise rest with an up-next preview. */
 export function SessionRestTimer({
@@ -43,37 +49,83 @@ export function SessionRestTimer({
   const over = remainingMs <= 0 && !paused;
   const cue = timerCueKind(remainingMs, paused);
   const go = cue === 'go';
+  // Mirrors shouldAutoAdvanceAfterRest: only a new timed exercise waits for Start.
+  const autoAdvance = upNextIsSameExercise || (upNext != null && !hasWorkDuration(upNext));
+  const { media, demo, onFail } = useRestDemo(upNext);
+  // With a demo, the clock, button and controls tighten so the screen still fits a small phone.
+  const compact = Boolean(upNext && demo);
+
+  const pauseButton = (
+    <button
+      type="button"
+      className={clsx(
+        'flex shrink-0 items-center justify-center gap-2 font-semibold text-white',
+        compact
+          ? 'rounded-2xl bg-white/10 py-3 text-sm active:bg-white/20'
+          : 'mx-auto rounded-full bg-white/10 px-5 py-2.5 text-sm active:bg-white/20'
+      )}
+      onClick={paused ? onResume : onPause}
+    >
+      {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+      {paused ? 'Resume' : 'Pause'}
+    </button>
+  );
+  const adjustButton = (delta: 1 | -1) => (
+    <button
+      type="button"
+      className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 py-3 text-sm font-semibold text-white/70 active:bg-white/10"
+      onClick={() => onAdjustRest(delta)}
+    >
+      {delta < 0 ? <Minus className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+      {REST_STEP_SEC}s
+    </button>
+  );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 text-center">
-      <div className="shrink-0 pt-2">
+    <div className={clsx('flex min-h-0 flex-1 flex-col text-center', compact ? 'gap-3' : 'gap-4')}>
+      <div className={clsx('shrink-0', compact ? 'pt-0' : 'pt-2')}>
         <p
           className={clsx(
-            'text-sm font-semibold uppercase tracking-widest',
+            'font-semibold uppercase tracking-widest',
+            compact ? 'text-xs' : 'text-sm',
             go ? 'text-white' : 'text-emerald-300'
           )}
         >
           {over ? 'Rest complete' : paused ? 'Rest paused' : 'Rest'}
         </p>
-        <div className="mt-2">
-          <SessionTimerClock remainingMs={remainingMs} paused={paused} goLabel="GO" size="rest" />
+        <div className={compact ? 'mt-1' : 'mt-2'}>
+          <SessionTimerClock
+            remainingMs={remainingMs}
+            paused={paused}
+            goLabel="GO"
+            size={compact ? 'duration' : 'rest'}
+          />
         </div>
-        <p className={clsx('mt-2 text-sm', go ? 'text-white/80' : 'text-white/45')}>
+        <p className={clsx(compact ? 'mt-1 text-xs' : 'mt-2 text-sm', go ? 'text-white/80' : 'text-white/45')}>
           {upNextIsSameExercise ? 'Between sets' : 'Between exercises'}: {restIntervalSec}s
         </p>
       </div>
 
       {upNext && (
-        <NextSetCard meta={upNext} currentSet={currentSet} sameExercise={upNextIsSameExercise} go={go} />
+        <NextSetCard
+          meta={upNext}
+          currentSet={currentSet}
+          sameExercise={upNextIsSameExercise}
+          go={go}
+          demo={
+            demo && <SessionRestDemo name={upNext.name} media={media} demo={demo} onFail={onFail} />
+          }
+        />
       )}
 
-      {/* Between-set rest auto-starts after the GO beat; between-exercise still needs Start. */}
-      {(!over || !upNextIsSameExercise) && (
+      {/* Rest moves on by itself after the GO beat, except before a new timed exercise. */}
+      {(!over || !autoAdvance) && (
         <button
           type="button"
           className={clsx(
-            workoutSessionPrimaryButtonClass,
-            'min-h-[12rem]',
+            compact
+              ? workoutSessionCompactPrimaryButtonClass
+              : [workoutSessionPrimaryButtonClass, 'min-h-[12rem]'],
             go
               ? 'bg-slate-950 text-white active:bg-slate-900'
               : 'bg-emerald-500 text-white active:bg-emerald-600'
@@ -83,45 +135,36 @@ export function SessionRestTimer({
           {over ? 'Start' : 'Skip rest'}
         </button>
       )}
-      {over && upNextIsSameExercise && (
+      {over && autoAdvance && (
         <p className="relative z-40 flex flex-1 items-center justify-center text-lg font-semibold text-white">
-          Starting next set…
+          {upNextIsSameExercise ? 'Starting next set…' : 'Starting next exercise…'}
         </p>
       )}
 
       {!over && (
         <>
-          <button
-            type="button"
-            className="mx-auto flex shrink-0 items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white active:bg-white/20"
-            onClick={paused ? onResume : onPause}
-          >
-            {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {paused ? 'Resume' : 'Pause'}
-          </button>
-          <div className="grid shrink-0 grid-cols-2 gap-3">
-            <button
-              type="button"
-              className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 py-3 text-sm font-semibold text-white/70 active:bg-white/10"
-              onClick={() => onAdjustRest(-1)}
-            >
-              <Minus className="h-4 w-4" />
-              {REST_STEP_SEC}s
-            </button>
-            <button
-              type="button"
-              className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 py-3 text-sm font-semibold text-white/70 active:bg-white/10"
-              onClick={() => onAdjustRest(1)}
-            >
-              <Plus className="h-4 w-4" />
-              {REST_STEP_SEC}s
-            </button>
-          </div>
+          {compact ? (
+            <div className="grid shrink-0 grid-cols-3 gap-3">
+              {adjustButton(-1)}
+              {pauseButton}
+              {adjustButton(1)}
+            </div>
+          ) : (
+            <>
+              {pauseButton}
+              <div className="grid shrink-0 grid-cols-2 gap-3">
+                {adjustButton(-1)}
+                {adjustButton(1)}
+              </div>
+            </>
+          )}
           <p className="flex shrink-0 items-center justify-center gap-1 text-xs text-white/40">
             <SkipForward className="h-3 w-3" />
             {upNextIsSameExercise
               ? `±${REST_STEP_SEC}s adjusts rest · next set starts automatically`
-              : `±${REST_STEP_SEC}s adjusts this rest and future ones`}
+              : autoAdvance
+                ? `±${REST_STEP_SEC}s adjusts rest · next exercise starts automatically`
+                : `±${REST_STEP_SEC}s adjusts this rest and future ones`}
           </p>
         </>
       )}
@@ -133,12 +176,15 @@ function NextSetCard({
   meta,
   currentSet,
   sameExercise,
-  go
+  go,
+  demo
 }: {
   meta: SessionExerciseMeta;
   currentSet: number;
   sameExercise: boolean;
   go: boolean;
+  /** Looping demo of this exercise, shown on top. Makes the card tighter to leave it room. */
+  demo?: ReactNode;
 }) {
   const setBased = hasSets(meta);
   const total = totalSets(meta);
@@ -147,13 +193,14 @@ function NextSetCard({
   const durationLabel = hasWorkDuration(meta) ? formatDuration(meta.durationSeconds) : '';
 
   return (
-    <div className="mx-auto w-full max-w-sm shrink-0 rounded-2xl bg-white/5 p-4">
+    <div className={clsx('mx-auto w-full max-w-sm shrink-0 rounded-2xl bg-white/5', demo ? 'p-3' : 'p-4')}>
+      {demo && <div className="mb-3">{demo}</div>}
       <p className={clsx('text-xs font-semibold uppercase tracking-wide', go ? 'text-white/70' : 'text-white/50')}>
         {sameExercise ? 'Next set' : 'Up next'}
       </p>
-      <p className="mt-1 text-2xl font-semibold text-white">{meta.name}</p>
+      <p className={clsx('font-semibold text-white', demo ? 'mt-0.5 text-xl' : 'mt-1 text-2xl')}>{meta.name}</p>
       {setBased && (
-        <p className="mt-2 text-3xl font-bold tabular-nums text-white">
+        <p className={clsx('font-bold tabular-nums text-white', demo ? 'mt-1 text-2xl' : 'mt-2 text-3xl')}>
           Set {currentSet} of {total}
         </p>
       )}
