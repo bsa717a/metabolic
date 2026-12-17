@@ -7,6 +7,13 @@ From `0.1.0` onward this file is maintained automatically by
 [Conventional Commit](https://www.conventionalcommits.org/) messages — please do not edit
 it by hand.
 
+## [0.54.0](https://github.com/bsa717a/metabolic/compare/v0.53.1...v0.54.0) (2026-12-17)
+
+
+### Features
+
+* **exercise:** show next-exercise demo on rest timer and auto-advance non-timed exercises ([#442](https://github.com/bsa717a/metabolic/issues/442)) ([a71d4a4](https://github.com/bsa717a/metabolic/commit/a71d4a48fde9dbd9bcb5d93751b23d6444b1f108))
+
 ## [0.53.1](https://github.com/bsa717a/metabolic/compare/v0.53.0...v0.53.1) (2026-12-14)
 
 
