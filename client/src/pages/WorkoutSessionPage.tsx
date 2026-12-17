@@ -234,6 +234,10 @@ export function WorkoutSessionPage() {
             upNextIsSameExercise={state.currentSet > 1}
             currentSet={state.currentSet}
             paused={state.pausedRemainingMs != null}
+            upNextPer={meta ? state.perExercise[meta.id] : undefined}
+            upNextLastLift={meta ? lastLiftFor(state, meta) : null}
+            // During rest the session already points at what comes next, so this edits that.
+            onWeightChange={(weight) => session.adjustActuals({ weight })}
             onSkip={prime(session.skipRest)}
             onAdjustRest={session.adjustRest}
             onPause={session.pause}

@@ -459,6 +459,78 @@ describe('session weight', () => {
     }
   });
 
+  describe('during rest', () => {
+    const adjust = (s: WorkoutSessionState, weight: number) =>
+      sessionReducer(s, { type: 'ADJUST_ACTUALS', patch: { weight }, nowMs: 2500 });
+    const weightNow = (s: WorkoutSessionState, id: string) =>
+      sessionWeight(s.perExercise[id], s.plan[id], lastLiftFor(s, s.plan[id]));
+
+    function twoExercises(second: Partial<ScheduledExercise> = {}) {
+      let s = startSession(
+        'd',
+        [
+          ex('a', 'PLANNED', { exerciseId: 'bench', sets: 1, reps: '10', weight: 135 }),
+          ex('b', 'PLANNED', { exerciseId: 'row', sets: 2, reps: '10', ...second })
+        ],
+        1000
+      );
+      s = sessionReducer(s, { type: 'LAST_LIFTS_LOADED', lifts: [last] });
+      return sessionReducer(s, { type: 'COMPLETE_SET', nowMs: 2000 });
+    }
+
+    it('sets the upcoming exercise between exercises, and it carries into the exercise', () => {
+      let s = twoExercises({ weight: 60 });
+      expect(s.phase).toBe('rest');
+      expect(weightNow(s, 'b')).toBe(60);
+      s = adjust(s, 65);
+      expect(s.perExercise.b.actualWeight).toBe(65);
+      // The finished exercise keeps what it logged.
+      expect(s.perExercise.a.actualWeight).toBe(145);
+      s = sessionReducer(s, { type: 'SKIP_REST', nowMs: 3000 });
+      expect(s.phase).toBe('exercise');
+      expect(s.order[s.currentIndex]).toBe('b');
+      expect(weightNow(s, 'b')).toBe(65);
+      s = sessionReducer(s, { type: 'COMPLETE_SET', nowMs: 4000 });
+      expect(s.perExercise.b.actualWeight).toBe(65);
+    });
+
+    it('adds a weight to an exercise that had none', () => {
+      let s = twoExercises();
+      expect(weightNow(s, 'b')).toBeNull();
+      s = adjust(s, 20);
+      // Auto-advance after the GO beat goes through the same SKIP_REST.
+      expect(shouldAutoAdvanceAfterRest(s)).toBe(true);
+      s = sessionReducer(s, { type: 'SKIP_REST', nowMs: 50_000 });
+      expect(weightNow(s, 'b')).toBe(20);
+      expect(actualsForExercise(sessionReducer(s, { type: 'COMPLETE_SET', nowMs: 51_000 }), 'b').actualWeight).toBe(20);
+    });
+
+    it('can set zero', () => {
+      let s = adjust(twoExercises({ weight: 60 }), 0);
+      s = sessionReducer(s, { type: 'SKIP_REST', nowMs: 3000 });
+      expect(weightNow(s, 'b')).toBe(0);
+    });
+
+    it('sets the next set of the same exercise between sets', () => {
+      let s = sessionReducer(bench({ sets: 3, weight: 135 }), { type: 'COMPLETE_SET', nowMs: 2000 });
+      expect(s.phase).toBe('rest');
+      expect(s.currentSet).toBe(2);
+      expect(weightNow(s, 'a')).toBe(135);
+      s = adjust(s, 145);
+      s = sessionReducer(s, { type: 'SKIP_REST', nowMs: 3000 });
+      expect(s.currentSet).toBe(2);
+      expect(weightNow(s, 'a')).toBe(145);
+      expect(complete(s).actualWeight).toBe(145);
+    });
+
+    it('adds a weight between sets when there was none', () => {
+      let s = sessionReducer(bench({ sets: 2 }), { type: 'COMPLETE_SET', nowMs: 2000 });
+      expect(weightNow(s, 'a')).toBeNull();
+      s = sessionReducer(adjust(s, 25), { type: 'SKIP_REST', nowMs: 3000 });
+      expect(weightNow(s, 'a')).toBe(25);
+    });
+  });
+
   it('keeps a weight the user set even if the plan becomes duration or distance only', () => {
     for (const presc of [{ durationSeconds: 60 }, { distance: 2 }]) {
       let s = sessionReducer(bench(), { type: 'ADJUST_ACTUALS', patch: { weight: 40 }, nowMs: 1500 });

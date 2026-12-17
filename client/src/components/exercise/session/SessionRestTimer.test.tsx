@@ -7,6 +7,10 @@ import { restDemo, type RestDemo } from '../../../utils/restDemo';
 import type { SessionExerciseMeta } from '../../../utils/workoutSession';
 import { SessionRestDemoView } from './SessionRestDemo';
 import { SessionRestTimer } from './SessionRestTimer';
+import { SessionRestWeightView } from './SessionRestWeight';
+import { parseRestWeight } from './restWeight';
+import type { LastExerciseLift } from '../../../types';
+import type { PerExerciseState } from '../../../utils/workoutSession';
 
 const PHOTO = 'https://media.test/squat.jpg';
 const UPLOAD = 'https://media.test/squat.mp4';
@@ -37,12 +41,20 @@ function render({
   upNext = meta(),
   sameExercise = false,
   remainingMs = 30_000,
-  paused = false
+  paused = false,
+  per,
+  lastLift = null,
+  onWeightChange = () => {},
+  readOnly = false
 }: {
   upNext?: SessionExerciseMeta | null;
   sameExercise?: boolean;
   remainingMs?: number;
   paused?: boolean;
+  per?: PerExerciseState;
+  lastLift?: LastExerciseLift | null;
+  onWeightChange?: (weight: number) => void;
+  readOnly?: boolean;
 } = {}) {
   return renderToStaticMarkup(
     <SessionRestTimer
@@ -52,6 +64,9 @@ function render({
       upNextIsSameExercise={sameExercise}
       currentSet={sameExercise ? 2 : 1}
       paused={paused}
+      upNextPer={per}
+      upNextLastLift={lastLift}
+      onWeightChange={readOnly ? undefined : onWeightChange}
       onSkip={() => {}}
       onAdjustRest={() => {}}
       onPause={() => {}}
@@ -227,5 +242,126 @@ describe('SessionRestTimer start button', () => {
       expect(markup).toContain('Starting next set…');
       expect(markup).not.toContain('>Start<');
     }
+  });
+});
+
+describe('SessionRestTimer weight', () => {
+  const last: LastExerciseLift = { exerciseId: 'squat', date: '2026-12-07', weight: 145, reps: 8, sets: 3 };
+
+  function weightView(
+    weight: number | null,
+    extra: { revealed?: boolean; draft?: string | null; onWeightChange?: (weight: number) => void } = {}
+  ) {
+    return SessionRestWeightView({
+      name: 'Squat',
+      weight,
+      revealed: extra.revealed ?? false,
+      draft: extra.draft ?? null,
+      go: false,
+      compact: false,
+      onReveal: () => {},
+      onWeightChange: extra.onWeightChange ?? (() => {}),
+      onFocus: () => {},
+      onDraftChange: () => {},
+      onBlur: () => {},
+      onCancel: () => {}
+    });
+  }
+
+  it('edits the upcoming weight inline, as the exercise card will show it', () => {
+    const markup = render({ upNext: meta({ weight: 135 }) });
+    expect(markup).toContain('data-testid="rest-weight"');
+    expect(markup).toContain('aria-label="Decrease weight"');
+    expect(markup).toContain('aria-label="Increase weight"');
+    expect(markup).toMatch(/<input[^>]*inputMode="decimal"[^>]*value="135"/);
+    expect(markup).toContain('10 reps');
+    expect(markup).not.toContain('· 135 lb');
+    expect(markup).not.toContain('Add weight');
+  });
+
+  it('matches sessionWeight: this session first, then the higher of last time and the plan', () => {
+    expect(render({ upNext: meta({ weight: 135 }), lastLift: last })).toMatch(/<input[^>]*value="145"/);
+    expect(
+      render({ upNext: meta({ weight: 135 }), lastLift: last, per: { setsDone: 1, actualWeight: 0 } })
+    ).toMatch(/<input[^>]*value="0"/);
+  });
+
+  it('is there for the next set too, and in descending schemes', () => {
+    expect(render({ upNext: meta({ weight: 95 }), sameExercise: true })).toMatch(/<input[^>]*value="95"/);
+    const descending = render({ upNext: meta({ reps: '15/12/10', weight: 95 }) });
+    expect(descending).toMatch(/<input[^>]*value="95"/);
+    expect(descending).not.toContain('95 lb</p>');
+  });
+
+  it('offers Add weight when there is no weight yet', () => {
+    const markup = render({ upNext: meta() });
+    expect(markup).toContain('data-testid="rest-weight-add"');
+    expect(markup).toContain('Add weight');
+    expect(markup).not.toContain('<input');
+  });
+
+  it('shows no editor where the exercise card shows no weight', () => {
+    for (const upNext of [
+      meta({ sets: null, reps: null, durationSeconds: 60, weight: 50 }),
+      meta({ sets: null, reps: null, distance: 2, weight: 50 }),
+      meta({ sets: 3, reps: null, durationSeconds: 30 })
+    ]) {
+      const markup = render({ upNext, lastLift: last });
+      expect(markup).not.toContain('rest-weight');
+      expect(markup).not.toContain('<input');
+    }
+    // Without a handler (no session to write to) it stays a plain readout.
+    const readOnly = render({ upNext: meta({ weight: 135 }), readOnly: true });
+    expect(readOnly).toContain('· 135 lb');
+    expect(readOnly).not.toContain('rest-weight');
+  });
+
+  it('steps by 5 lb and never below zero', () => {
+    const onWeightChange = vi.fn();
+    const tree = weightView(135, { onWeightChange });
+    find(tree, (el) => el.props['aria-label'] === 'Increase weight')!.props.onClick!();
+    find(tree, (el) => el.props['aria-label'] === 'Decrease weight')!.props.onClick!();
+    expect(onWeightChange.mock.calls).toEqual([[140], [130]]);
+
+    const zero = weightView(null, { revealed: true, onWeightChange });
+    const minus = find(zero, (el) => el.props['aria-label'] === 'Decrease weight')!;
+    expect(minus.props.disabled).toBe(true);
+    find(zero, (el) => el.props['aria-label'] === 'Increase weight')!.props.onClick!();
+    expect(onWeightChange).toHaveBeenLastCalledWith(5);
+  });
+
+  it('reveals a stepper at 0 from Add weight without writing anything', () => {
+    const onReveal = vi.fn();
+    const onWeightChange = vi.fn();
+    const tree = SessionRestWeightView({
+      name: 'Squat',
+      weight: null,
+      revealed: false,
+      draft: null,
+      go: false,
+      compact: true,
+      onReveal,
+      onWeightChange,
+      onFocus: () => {},
+      onDraftChange: () => {},
+      onBlur: () => {},
+      onCancel: () => {}
+    });
+    find(tree, (el) => el.type === 'button')!.props.onClick!();
+    expect(onReveal).toHaveBeenCalled();
+    expect(onWeightChange).not.toHaveBeenCalled();
+    expect(renderToStaticMarkup(weightView(null, { revealed: true }))).toMatch(/<input[^>]*value="0"/);
+  });
+
+  it('shows the typed text while editing, not the latest prop', () => {
+    expect(renderToStaticMarkup(weightView(135, { draft: '14' }))).toMatch(/<input[^>]*value="14"/);
+  });
+
+  it('accepts typed weights and reverts bad ones', () => {
+    expect(parseRestWeight('150')).toBe(150);
+    expect(parseRestWeight(' 132.5 ')).toBe(132.5);
+    expect(parseRestWeight('22,5')).toBe(22.5);
+    expect(parseRestWeight('0')).toBe(0);
+    for (const bad of ['', '  ', '-5', 'abc', '1e999']) expect(parseRestWeight(bad)).toBeNull();
   });
 });

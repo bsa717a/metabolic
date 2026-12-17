@@ -8,13 +8,18 @@ import {
   REST_STEP_SEC,
   hasSets,
   hasWorkDuration,
+  sessionWeight,
+  showsWeightStepper,
   totalSets,
+  type PerExerciseState,
   type SessionExerciseMeta
 } from '../../../utils/workoutSession';
+import type { LastExerciseLift } from '../../../types';
 import { timerCueKind } from './format';
 import { SessionRepScheme } from './SessionRepScheme';
 import { useRestDemo } from '../../../utils/restDemo';
 import { SessionRestDemo } from './SessionRestDemo';
+import { SessionRestWeight } from './SessionRestWeight';
 import { SessionTimerClock } from './SessionTimerCue';
 import {
   workoutSessionCompactPrimaryButtonClass,
@@ -29,6 +34,9 @@ export function SessionRestTimer({
   upNextIsSameExercise,
   currentSet,
   paused,
+  upNextPer,
+  upNextLastLift = null,
+  onWeightChange,
   onSkip,
   onAdjustRest,
   onPause,
@@ -41,6 +49,11 @@ export function SessionRestTimer({
   upNextIsSameExercise: boolean;
   currentSet: number;
   paused: boolean;
+  /** Session state of the upcoming exercise, for the weight it will start at. */
+  upNextPer?: PerExerciseState;
+  upNextLastLift?: LastExerciseLift | null;
+  /** Sets the upcoming exercise's weight. Without it the weight is not editable here. */
+  onWeightChange?: (weight: number) => void;
   onSkip: () => void;
   onAdjustRest: (delta: 1 | -1) => void;
   onPause: () => void;
@@ -112,6 +125,14 @@ export function SessionRestTimer({
           currentSet={currentSet}
           sameExercise={upNextIsSameExercise}
           go={go}
+          weight={
+            onWeightChange && showsWeightStepper(upNext)
+              ? {
+                  value: sessionWeight(upNextPer ?? { setsDone: 0 }, upNext, upNextLastLift),
+                  onChange: onWeightChange
+                }
+              : null
+          }
           demo={
             demo && <SessionRestDemo name={upNext.name} media={media} demo={demo} onFail={onFail} />
           }
@@ -177,12 +198,18 @@ function NextSetCard({
   currentSet,
   sameExercise,
   go,
+  weight,
   demo
 }: {
   meta: SessionExerciseMeta;
   currentSet: number;
   sameExercise: boolean;
   go: boolean;
+  /**
+   * Editable weight, only when the exercise card will show one too. Null keeps the
+   * plain readout of the planned weight.
+   */
+  weight: { value: number | null; onChange: (weight: number) => void } | null;
   /** Looping demo of this exercise, shown on top. Makes the card tighter to leave it room. */
   demo?: ReactNode;
 }) {
@@ -191,10 +218,21 @@ function NextSetCard({
   const nextReps = repsForSet(meta.reps, currentSet);
   const descending = repSchemeParts(meta.reps).length > 1;
   const durationLabel = hasWorkDuration(meta) ? formatDuration(meta.durationSeconds) : '';
+  const weightControl = weight && (
+    <SessionRestWeight
+      key={meta.id}
+      name={meta.name}
+      weight={weight.value}
+      go={go}
+      compact={Boolean(demo)}
+      onWeightChange={weight.onChange}
+    />
+  );
 
   return (
     <div className={clsx('mx-auto w-full max-w-sm shrink-0 rounded-2xl bg-white/5', demo ? 'p-3' : 'p-4')}>
-      {demo && <div className="mb-3">{demo}</div>}
+      {/* The weight row is taller than the text it replaces; give it the room back here. */}
+      {demo && <div className={weightControl ? 'mb-2' : 'mb-3'}>{demo}</div>}
       <p className={clsx('text-xs font-semibold uppercase tracking-wide', go ? 'text-white/70' : 'text-white/50')}>
         {sameExercise ? 'Next set' : 'Up next'}
       </p>
@@ -207,9 +245,29 @@ function NextSetCard({
       {descending ? (
         <div className="mt-3">
           <SessionRepScheme reps={meta.reps} currentSet={currentSet} go={go} />
-          <p className={clsx('mt-1 text-xs font-medium uppercase tracking-wide', go ? 'text-white/70' : 'text-white/45')}>
-            reps{durationLabel ? ` · ${durationLabel}` : ''}
+          {weightControl ? (
+            <div className="mt-1 flex items-center justify-center gap-3">
+              <p className={clsx('text-xs font-medium uppercase tracking-wide', go ? 'text-white/70' : 'text-white/45')}>
+                reps{durationLabel ? ` · ${durationLabel}` : ''}
+              </p>
+              {weightControl}
+            </div>
+          ) : (
+            <p className={clsx('mt-1 text-xs font-medium uppercase tracking-wide', go ? 'text-white/70' : 'text-white/45')}>
+              reps{durationLabel ? ` · ${durationLabel}` : ''}
+            </p>
+          )}
+        </div>
+      ) : setBased && nextReps > 0 && weightControl ? (
+        // Reps and the weight editor share a row, where "· 135 lb" used to be.
+        <div
+          className={clsx('flex flex-wrap items-center justify-center gap-x-3 gap-y-1', demo ? 'mt-0.5' : 'mt-1')}
+        >
+          <p className={clsx('text-lg font-medium', go ? 'text-white/85' : 'text-white/70')}>
+            {nextReps} reps
+            {durationLabel ? ` · ${durationLabel}` : ''}
           </p>
+          {weightControl}
         </div>
       ) : setBased && nextReps > 0 ? (
         <p className={clsx('mt-1 text-lg font-medium', go ? 'text-white/85' : 'text-white/70')}>
@@ -218,9 +276,15 @@ function NextSetCard({
           {meta.weight != null ? ` · ${meta.weight} lb` : ''}
         </p>
       ) : (
-        <p className={clsx('mt-1 text-base', go ? 'text-white/80' : 'text-white/60')}>{formatPlan(meta)}</p>
+        <p className={clsx('mt-1 text-base', go ? 'text-white/80' : 'text-white/60')}>
+          {/* The editor below shows the weight, so the plan line leaves it out. */}
+          {formatPlan(weightControl ? { ...meta, weight: null } : meta)}
+        </p>
       )}
-      {descending && meta.weight != null && (
+      {weightControl && !descending && !(setBased && nextReps > 0) && (
+        <div className="mt-2 flex justify-center">{weightControl}</div>
+      )}
+      {!weightControl && descending && meta.weight != null && (
         <p className={clsx('mt-2 text-sm font-medium', go ? 'text-white/80' : 'text-white/55')}>
           {meta.weight} lb
         </p>
