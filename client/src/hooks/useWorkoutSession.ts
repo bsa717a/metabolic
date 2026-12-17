@@ -9,6 +9,7 @@ import {
   saveSession,
   saveSessionPrefs,
   sessionReducer,
+  shouldAutoAdvanceAfterRest,
   shouldAutoCompleteTimedSet,
   startSession,
   type WorkoutSessionState
@@ -19,7 +20,7 @@ import { useExerciseLast } from './useExerciseLast';
 import { useNow } from './useNow';
 
 type CountdownTickSec = 5 | 3 | 2 | 1;
-/** GO flash before auto-starting the next set, or auto-completing a timed set. */
+/** GO flash before auto-starting the next set or non-timed exercise, or auto-completing a timed set. */
 export const AUTO_START_AFTER_GO_MS = 800;
 
 export type SessionEvent =
@@ -193,7 +194,7 @@ export function useWorkoutSession(date: string, onEvent?: (event: SessionEvent) 
     if (!anyPending) setSyncError(null);
   }, [state, syncTick]);
 
-  // Drop a pending between-set auto-start if this rest phase ends another way.
+  // Drop a pending rest auto-start if this rest phase ends another way.
   useEffect(() => {
     return () => {
       if (autoStartTimeoutRef.current != null) {
@@ -217,7 +218,7 @@ export function useWorkoutSession(date: string, onEvent?: (event: SessionEvent) 
 
     const phaseKey = state.phaseStartedAtMs;
     const sound = state.settings.sound;
-    const autoStartNextSet = state.phase === 'rest' && state.currentSet > 1;
+    const autoAdvanceRest = shouldAutoAdvanceAfterRest(state);
     const autoCompleteTimedSet = shouldAutoCompleteTimedSet(state);
     const timeouts: number[] = [];
 
@@ -230,13 +231,13 @@ export function useWorkoutSession(date: string, onEvent?: (event: SessionEvent) 
 
     const scheduleAfterGo = (delayMs: number) => {
       if (autoStartTimeoutRef.current != null) return;
-      if (autoStartNextSet) {
+      if (autoAdvanceRest) {
         autoStartTimeoutRef.current = window.setTimeout(() => {
           autoStartTimeoutRef.current = null;
           setState((prev) => {
             if (!prev || prev.phase !== 'rest') return prev;
             if (prev.phaseStartedAtMs !== phaseKey) return prev;
-            if (prev.currentSet <= 1) return prev;
+            if (!shouldAutoAdvanceAfterRest(prev)) return prev;
             return sessionReducer(prev, { type: 'SKIP_REST', nowMs: Date.now() });
           });
         }, delayMs);
@@ -265,7 +266,7 @@ export function useWorkoutSession(date: string, onEvent?: (event: SessionEvent) 
         else restEndCue(sound);
       }
       // Reschedule if the end-cue timeout was cleared (date switch / remount)
-      // while this rest is still showing "Starting next set…", or work is still at zero.
+      // while rest is still showing "Starting next set…" or "Starting next exercise…", or work is still at zero.
       scheduleAfterGo(already ? 0 : AUTO_START_AFTER_GO_MS);
     };
 

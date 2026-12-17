@@ -589,6 +589,17 @@ export function shouldAutoCompleteTimedSet(state: WorkoutSessionState): boolean 
   return Boolean(meta && hasWorkDuration(meta));
 }
 
+/**
+ * Whether rest ends by itself after the GO beat. Between sets it always does. Between exercises it
+ * does unless the next exercise is timed: its countdown waits for Start so the person can get set.
+ */
+export function shouldAutoAdvanceAfterRest(state: WorkoutSessionState): boolean {
+  if (state.phase !== 'rest') return false;
+  if (state.currentSet > 1) return true;
+  const meta = currentMeta(state);
+  return Boolean(meta && !hasWorkDuration(meta));
+}
+
 export function upNextMeta(state: WorkoutSessionState): SessionExerciseMeta | null {
   if (state.phase === 'rest') return currentMeta(state);
   const next = state.currentIndex + 1;
